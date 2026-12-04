@@ -1,25 +1,22 @@
 "use client"
-import { Suspense, useState } from "react"
 import { Button, Flex, Layout, Result, Spin } from "antd"
 import { GRID_CONTENT_STYLE } from "@/app/components/MediaGrid/MediaGrid"
 import DiscoverHeader from "@/app/components/DiscoverHeader/DiscoverHeader"
-import LastFmConnect from "@/app/components/LastFmConnect/LastFmConnect"
+import ListenBrainzConnect from "@/app/components/ListenBrainzConnect/ListenBrainzConnect"
 import SimilarArtists from "@/app/components/SimilarArtists/SimilarArtists"
 import DiscoverTracks from "@/app/components/DiscoverTracks/DiscoverTracks"
-import { useLastFm } from "@/app/hooks/useLastFm"
+import { useListenBrainzUser } from "@/app/hooks/useListenBrainzUser"
 import { useDiscoverFeed } from "@/app/hooks/useDiscoverFeed"
 import { useDiscoverMatches } from "@/app/hooks/useDiscoverMatches"
-import type { DiscoverPeriod } from "@/lib/discovery"
 
-const DiscoverView = () => {
-  const lastFm = useLastFm()
-  const [period, setPeriod] = useState<DiscoverPeriod>('1month')
-  const { feed, error, reload } = useDiscoverFeed(lastFm?.username, period)
+const DiscoverPage = () => {
+  const { user, ready, setUser } = useListenBrainzUser()
+  const { feed, error, reload } = useDiscoverFeed(user)
   const { shown, matching, hasMore, loadMore } = useDiscoverMatches(feed)
 
   const body = (() => {
-    if (!lastFm) return <Spin />
-    if (!lastFm.username) return <LastFmConnect enabled={lastFm.enabled} />
+    if (!ready) return <Spin />
+    if (!user) return <ListenBrainzConnect onConnect={setUser} />
     if (error) return <Result status="warning" title={error} extra={<Button onClick={() => reload(true)}>Try again</Button>} />
     if (!feed) return null
 
@@ -39,17 +36,10 @@ const DiscoverView = () => {
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
-      <DiscoverHeader username={lastFm?.username} period={period} onPeriodChange={setPeriod} />
+      <DiscoverHeader username={user} />
       <Layout.Content style={GRID_CONTENT_STYLE}>{body}</Layout.Content>
     </Layout>
   )
 }
-
-// useSearchParams in LastFmConnect needs Suspense for the build.
-const DiscoverPage = () => (
-  <Suspense>
-    <DiscoverView />
-  </Suspense>
-)
 
 export default DiscoverPage

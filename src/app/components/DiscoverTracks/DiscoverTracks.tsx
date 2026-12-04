@@ -17,7 +17,7 @@ const DiscoverTracks = ({ total, shown, matching, hasMore, onLoadMore }: Props) 
   <Flex vertical gap="small">
     <Typography.Title level={4} style={{ margin: 0, textAlign: 'center' }}>Tracks for you</Typography.Title>
     {total === 0 ? (
-      <Empty description="Not enough listening history for this period yet. Try a longer one." />
+      <Empty description="Not enough listening history this week yet." />
     ) : (
       <MediaGrid
         kind="track"

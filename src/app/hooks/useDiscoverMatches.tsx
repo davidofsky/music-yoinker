@@ -58,7 +58,7 @@ export const useDiscoverMatches = (feed: DiscoverFeed | null) => {
     setMatching(true)
     try {
       const tracks = await matchTracks(batch)
-      if (feedRef.current !== current) return // period changed meanwhile
+      if (feedRef.current !== current) return // feed changed meanwhile
       const found = batch.flatMap((suggestion, i) => {
         const track = tracks[i]
         return track && !track.isDownloaded ? [{ suggestion, track }] : []

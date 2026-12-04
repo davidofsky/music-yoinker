@@ -1,11 +1,8 @@
-import LastFm, { LastFmPeriod, LastFmSession, LastFmTrack } from './lastfm';
+import ListenBrainz, { LbSimilar, LbTrack } from './listenbrainz';
 import musicRepository from './music.repository';
 import { ITrack } from '@/app/interfaces/track.interface';
 
-// Suggestions from your Last.fm listening. See docs/discovery.md.
-
-export type DiscoverPeriod = Extract<LastFmPeriod, '7day' | '1month' | '3month'>;
-export const DISCOVER_PERIODS: DiscoverPeriod[] = ['7day', '1month', '3month'];
+// Suggestions from your ListenBrainz listening. See docs/discovery.md.
 
 export interface DiscoverTrack {
   artist: string;
@@ -26,7 +23,6 @@ export type MatchResult = { status: 'found'; track: ITrack } | { status: 'missin
 
 export interface DiscoverFeed {
   username: string;
-  period: DiscoverPeriod;
   generatedAt: number;
   tracks: DiscoverTrack[];
   artists: DiscoverArtist[];
@@ -35,14 +31,11 @@ export interface DiscoverFeed {
 const TOP_SEEDS = 30;
 const RECENT_SEEDS = 20;
 const ARTIST_SEEDS = 20;
-const SIMILAR_TRACKS_PER_SEED = 30;
-const SIMILAR_ARTISTS_PER_SEED = 20;
 const KNOWN_TRACKS = 1000;
 const KNOWN_ARTISTS = 500;
 const MAX_PER_ARTIST = 2;
 const FEED_TRACKS = 50;
 const FEED_ARTISTS = 20;
-const LASTFM_CONCURRENCY = 4; // Last.fm allows ~5 requests/s
 const FEED_TTL_MS = 6 * 60 * 60 * 1000;
 const NO_MATCH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -95,6 +88,14 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
 
 interface Scored { score: number; because: string; bestContribution: number }
 
+// Highest raw score per seed, to scale scores to 0..1.
+function maxScorePerSeed(items: LbSimilar[]): Map<string, number> {
+  const max = new Map<string, number>();
+  for (const i of items) max.set(i.seed, Math.max(max.get(i.seed) ?? 0, i.score || 0));
+  for (const [k, v] of max) if (v <= 0) max.set(k, 1);
+  return max;
+}
+
 function addScore<T extends Scored>(map: Map<string, T>, key: string, contribution: number, seed: string, create: () => T) {
   const entry = map.get(key) ?? create();
   entry.score += contribution;
@@ -111,49 +112,48 @@ class Discovery {
   // Memory only: a restart clears it.
   private matches = new Map<string, { at: number; track: ITrack | null }>();
 
-  getFeed(session: LastFmSession, period: DiscoverPeriod, refresh = false): Promise<DiscoverFeed> {
-    // Include the key: the cookie is unsigned, so a username alone can be forged.
-    const key = `${session.name}|${session.key}|${period}`;
+  getFeed(user: string, refresh = false): Promise<DiscoverFeed> {
+    const key = user.toLowerCase();
     const cached = this.feeds.get(key);
     if (cached && !refresh && Date.now() - cached.at < FEED_TTL_MS) return cached.feed;
 
-    const feed = this.buildFeed(session, period);
+    const feed = this.buildFeed(user);
     feed.catch(() => this.feeds.delete(key)); // don't cache failures
     this.feeds.set(key, { at: Date.now(), feed });
     return feed;
   }
 
-  private async buildFeed(session: LastFmSession, period: DiscoverPeriod): Promise<DiscoverFeed> {
+  // Seeds come from the last week.
+  private async buildFeed(user: string): Promise<DiscoverFeed> {
     const started = Date.now();
     const [top, recent, topArtists, knownTracks, knownArtists] = await Promise.all([
-      LastFm.getTopTracks(session, period, TOP_SEEDS),
-      LastFm.getRecentTracks(session, RECENT_SEEDS),
-      LastFm.getTopArtists(session, period, ARTIST_SEEDS),
-      LastFm.getTopTracks(session, 'overall', KNOWN_TRACKS),
-      LastFm.getTopArtists(session, 'overall', KNOWN_ARTISTS),
+      ListenBrainz.getTopRecordings(user, 'week', TOP_SEEDS),
+      ListenBrainz.getRecentListens(user, RECENT_SEEDS),
+      ListenBrainz.getTopArtists(user, 'week', ARTIST_SEEDS),
+      ListenBrainz.getTopRecordings(user, 'all_time', KNOWN_TRACKS),
+      ListenBrainz.getTopArtists(user, 'all_time', KNOWN_ARTISTS),
     ]);
 
-    // Seeds, weighted by plays.
-    const seeds = new Map<string, LastFmTrack & { weight: number }>();
-    for (const t of top) seeds.set(trackKey(t), { ...t, weight: Math.log1p(t.playcount ?? 0) });
-    for (const t of recent) if (!seeds.has(trackKey(t))) seeds.set(trackKey(t), { ...t, weight: 1 });
+    // Seeds, weighted by plays. Similarity needs a recording MBID.
+    const seeds = new Map<string, LbTrack & { mbid: string; weight: number }>();
+    for (const t of top) if (t.mbid) seeds.set(t.mbid, { ...t, mbid: t.mbid, weight: Math.log1p(t.listenCount ?? 0) });
+    for (const t of recent) if (t.mbid && !seeds.has(t.mbid)) seeds.set(t.mbid, { ...t, mbid: t.mbid, weight: 1 });
 
-    const known = new Set([...knownTracks, ...recent].map(trackKey));
-    for (const k of seeds.keys()) known.add(k);
+    const known = new Set([...knownTracks, ...recent, ...seeds.values()].map(trackKey));
 
-    // Similar tracks, scored by weight(amount) * match(seed, track).
+    // Similar tracks, scored by weight(seed) * similarity, with similarity scaled to 0..1 per seed.
+    const similar = await ListenBrainz.getSimilarRecordings([...seeds.keys()]);
     const candidates = new Map<string, DiscoverTrack & Scored>();
-    const seedList = [...seeds.values()];
-    const similar = await mapLimit(seedList, LASTFM_CONCURRENCY, s => LastFm.getSimilarTracks(s.artist, s.title, SIMILAR_TRACKS_PER_SEED));
-    similar.forEach((list, i) => {
-      const seed = seedList[i];
-      for (const t of list ?? []) {
-        const key = trackKey(t);
-        if (known.has(key) || !t.artist || !t.title) continue;
-        addScore(candidates, key, seed.weight * (t.match ?? 0), `${seed.artist} – ${seed.title}`,
-          () => ({ artist: t.artist, title: t.title, score: 0, because: '', bestContribution: 0 }));
-      }
-    });
+    const topScore = maxScorePerSeed(similar);
+    for (const r of similar) {
+      const seed = seeds.get(r.seed);
+      if (!seed || !r.artist || !r.name) continue;
+      const t = { artist: r.artist, title: r.name };
+      const key = trackKey(t);
+      if (known.has(key)) continue;
+      addScore(candidates, key, seed.weight * (r.score / topScore.get(r.seed)!), `${seed.artist} – ${seed.title}`,
+        () => ({ ...t, score: 0, because: '', bestContribution: 0 }));
+    }
 
     const perArtist = new Map<string, number>();
     const tracks: DiscoverTrack[] = [];
@@ -167,24 +167,24 @@ class Discovery {
 
     // Similar artists you don't already listen to.
     const knownArtistSet = new Set([...knownArtists, ...topArtists].map(a => normArtist(a.name)));
+    const artistSeeds = new Map(topArtists.filter(a => a.mbid).map(a => [a.mbid!, a]));
+    const similarArtists = await ListenBrainz.getSimilarArtists([...artistSeeds.keys()]);
     const artistCandidates = new Map<string, DiscoverArtist & Scored>();
-    const similarArtists = await mapLimit(topArtists, LASTFM_CONCURRENCY, a => LastFm.getSimilarArtists(a.name, SIMILAR_ARTISTS_PER_SEED));
-    similarArtists.forEach((list, i) => {
-      const seed = topArtists[i];
-      for (const a of list ?? []) {
-        const key = normArtist(a.name);
-        if (!key || knownArtistSet.has(key)) continue;
-        addScore(artistCandidates, key, Math.log1p(seed.playcount ?? 0) * (a.match ?? 0), seed.name,
-          () => ({ name: a.name, score: 0, because: '', bestContribution: 0 }));
-      }
-    });
+    const topArtistScore = maxScorePerSeed(similarArtists);
+    for (const a of similarArtists) {
+      const seed = artistSeeds.get(a.seed);
+      const key = normArtist(a.name ?? '');
+      if (!seed || !key || knownArtistSet.has(key)) continue;
+      addScore(artistCandidates, key, Math.log1p(seed.listenCount ?? 0) * (a.score / topArtistScore.get(a.seed)!), seed.name,
+        () => ({ name: a.name, score: 0, because: '', bestContribution: 0 }));
+    }
     const artists = [...artistCandidates.values()]
       .sort((a, b) => b.score - a.score)
       .slice(0, FEED_ARTISTS)
       .map(({ name, score, because }) => ({ name, score, because }));
 
-    logger.info(`[Discovery] Feed for ${session.name} (${period}): ${seeds.size} seeds, ${candidates.size} candidates, ${tracks.length} tracks, ${artists.length} artists in ${Date.now() - started}ms`);
-    return { username: session.name, period, generatedAt: Date.now(), tracks, artists };
+    logger.info(`[Discovery] Feed for ${user}: ${seeds.size} seeds, ${candidates.size} candidates, ${tracks.length} tracks, ${artists.length} artists in ${Date.now() - started}ms`);
+    return { username: user, generatedAt: Date.now(), tracks, artists };
   }
 
   // matching

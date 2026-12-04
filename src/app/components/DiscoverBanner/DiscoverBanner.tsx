@@ -2,16 +2,12 @@
 import Link from "next/link";
 import { Flex, Typography, theme } from "antd";
 import { FaArrowRight, FaCompass } from "react-icons/fa";
-import { useLastFm } from "@/app/hooks/useLastFm";
 
 const { Title, Text } = Typography;
 
-// On the empty homepage, when Last.fm is configured.
+// On the empty homepage.
 const DiscoverBanner = () => {
   const { token } = theme.useToken();
-  const lastFm = useLastFm();
-  if (!lastFm?.enabled) return null;
-
   return (
     <Link href="/discover" style={{ width: '100%', maxWidth: 270 }}>
       <Flex
