@@ -2,6 +2,7 @@ import path from 'path';
 import fs from 'fs';
 import axios from 'axios';
 import { tmpdir } from 'os';
+import { randomUUID } from 'crypto';
 import { copyAudioWithMetadata } from './scripts/media-commands';
 
 export const PegTheFile = async (
@@ -9,7 +10,7 @@ export const PegTheFile = async (
   metadata: Record<string, string>,
   coverUrl: string,
 ): Promise<string> => {
-  const coverPath = path.join(tmpdir(), `cover-${Date.now()}.jpg`);
+  const coverPath = path.join(tmpdir(), `cover-${randomUUID()}.jpg`);
   let tempFile: string | null = null;
   let hasCover = false;
 
@@ -26,7 +27,7 @@ export const PegTheFile = async (
     logger.debug(`retrieving extension from ${filePath}`)
     const extension:string = filePath.split(".").pop()||".flac";
     logger.debug(`Retrieved extension,  ${extension}`)
-    tempFile = path.join(tmpdir(), `track-${Date.now()}.${extension}`);
+    tempFile = path.join(tmpdir(), `track-${randomUUID()}.${extension}`);
     logger.info(filePath, metadata, tempFile)
 
     await copyAudioWithMetadata({

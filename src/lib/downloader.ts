@@ -15,8 +15,13 @@ import { ITrack } from '@/app/interfaces/track.interface';
 import { IAlbum } from '@/app/interfaces/album.interface';
 
 class Downloader {
+  // Lucida spends most of each track preparing it, so a few run at once. The regular sources
+  // still go one at a time (see onPrimary); only the Lucida fallback overlaps.
+  private static readonly LUCIDA_CONCURRENCY = 3;
   private queue: ITrack[] = [];
-  private processing: boolean = false;
+  private active: Set<ITrack> = new Set();
+  private workers = 0;
+  private primaryTurn: Promise<unknown> = Promise.resolve();
   private cleanedAlbumDirs: Map<string, number> = new Map();
   public GetQueue = () => { return this.queue };
 
@@ -57,9 +62,7 @@ class Downloader {
   public AddToQueue(tracks: ITrack[]) {
     this.queue.push(...tracks);
     broadcast(JSON.stringify(this.queue), Topic.queue);
-    this.download().catch(err => {
-      logger.error("Queue processing error:", err);
-    });
+    this.download();
   }
 
   // Returns error message if exists
@@ -67,38 +70,44 @@ class Downloader {
     logger.info("removing track with id ", trackId)
     const index = this.queue.findIndex(q => q.id.toString() === trackId.toString());
     if (index === -1) return `Queue does not contain track with id: ${trackId}.`;
-    if (index === 0) return `Track with id ${trackId} is currently being processed.`;
+    if (this.active.has(this.queue[index])) return `Track with id ${trackId} is currently being processed.`;
     this.queue.splice(index, 1);
     broadcast(JSON.stringify(this.queue), Topic.queue);
     return null
   }
 
-  private async download() {
-    if (this.processing) return;
-    if (!this.queue || this.queue.length === 0) return;
-
-    this.processing = true;
-
-    try {
-      while (this.queue.length > 0) {
-        const track = this.queue[0];
-        if (!track) {
-          this.queue.shift();
-          continue;
-        }
-
-        try {
-          await this.downloadTrack(track);
-        } catch (err) {
-          logger.error(`Error downloading track ${track.title}:`, err);
-        }
-
-        this.queue.shift();
-        broadcast(JSON.stringify(this.queue), Topic.queue);
-      }
-    } finally {
-      this.processing = false;
+  private download() {
+    while (this.workers < Downloader.LUCIDA_CONCURRENCY && this.nextTrack()) {
+      this.workers++;
+      this.worker()
+        .catch(err => logger.error("Queue processing error:", err))
+        .finally(() => this.workers--);
     }
+  }
+
+  private nextTrack(): ITrack | undefined {
+    return this.queue.find(track => !this.active.has(track));
+  }
+
+  private async worker() {
+    for (let track = this.nextTrack(); track; track = this.nextTrack()) {
+      this.active.add(track);
+      try {
+        await this.downloadTrack(track);
+      } catch (err) {
+        logger.error(`Error downloading track ${track.title}:`, err);
+      }
+      this.active.delete(track);
+      this.queue.splice(this.queue.indexOf(track), 1);
+      broadcast(JSON.stringify(this.queue), Topic.queue);
+    }
+  }
+
+  // Runs fn once every earlier call has settled, so the regular sources see one download at a time.
+  private onPrimary<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.primaryTurn.then(fn);
+    this.primaryTurn = run.catch(() => undefined);
+    return run;
   }
 
 
@@ -107,7 +116,6 @@ class Downloader {
 
     try {
       logger.info(`Downloading track: ${track.title}`);
-      const downloadSource: DownloadTrackSource = await this.resolveDownloadSource(track);
       const tidalAlbum = track.source === 'qobuz'
         ? Promise.resolve({ albumArtist: track.albumArtist || track.artist.name, releaseDate: track.releaseDate || '', genres: [] as string[] })
         : Tidal.getAlbum(track.album.id.toString()).catch(err => {
@@ -115,17 +123,7 @@ class Downloader {
           return { albumArtist: track.artist.name, releaseDate: track.releaseDate || '', genres: [] as string[] };
         });
 
-      const urls = downloadSource.type === 'dash' ? [downloadSource.initUrl, ...downloadSource.segmentUrls] : [downloadSource.url];
-      const defaultExtension = downloadSource.extension ?? '.flac';
-      const fetchHeaders = downloadSource.fetchHeaders ?? {};
-
-      logger.info(`[Downloader] Download source type: ${downloadSource.type}`);
-      logger.info(`[Downloader] Fetching URLs: ${urls.length} total`);
-      logger.debug(`[Downloader] Fetching URLs: ${urls.join(', ')}`);
-
-      const { payload, contentType } = await this.fetchPayload(urls, fetchHeaders);
-
-      const extension = downloadSource.extension ?? this.resolveExtensionFromContentType(contentType, defaultExtension);
+      const { payload, extension } = await this.fetchTrack(track);
 
       tmpFile = tmp.fileSync({ postfix: extension });
       const filePath = tmpFile.name;
@@ -221,26 +219,44 @@ class Downloader {
     }
   }
 
-  private async resolveDownloadSource(track: ITrack): Promise<DownloadTrackSource> {
+  private async fetchTrack(track: ITrack): Promise<{ payload: Buffer; extension: string }> {
     try {
-      return await musicRepository.downloadTrack(track.id.toString(), track.source);
+      return await this.onPrimary(async () =>
+        this.fetchSource(await musicRepository.downloadTrack(track.id.toString(), track.source)));
     } catch (e) {
-      // Try lucida api as a last resort (cause amazon search is a bit unreliable)
+      // Try lucida api as a last resort (cause amazon search is a bit unreliable).
+      // A source can hand out a url that then fails to fetch, so this covers the fetch too.
       if (!Config.LUCIDA_API_URL) throw e;
-      logger.warn(`[Downloader] Could not resolve a download url for ${track.title}, falling back to Lucida:`, e);
+      logger.warn(`[Downloader] Could not download ${track.title}, falling back to Lucida: ${(e as Error)?.message ?? e}`);
     }
 
     const url = await new Lucida().getDownloadUrl(track.artist.name, track.title);
     // No extension: Lucida serves whatever the upstream store has, so the content-type decides.
-    return { type: 'direct', url };
+    // Lucida sends nothing until it has prepared the track, which alone can take minutes.
+    return this.fetchSource({ type: 'direct', url, timeoutMs: 10 * 60 * 1000 });
   }
 
-  private async fetchPayload(urls: string[], fetchHeaders: Record<string, string>): Promise<{ payload: Buffer; contentType?: string }> {
+  private async fetchSource(downloadSource: DownloadTrackSource): Promise<{ payload: Buffer; extension: string }> {
+    const urls = downloadSource.type === 'dash' ? [downloadSource.initUrl, ...downloadSource.segmentUrls] : [downloadSource.url];
+    const defaultExtension = downloadSource.extension ?? '.flac';
+    const fetchHeaders = downloadSource.fetchHeaders ?? {};
+    const timeoutMs = downloadSource.type === 'direct' ? downloadSource.timeoutMs : undefined;
+
+    logger.info(`[Downloader] Download source type: ${downloadSource.type}`);
+    logger.info(`[Downloader] Fetching URLs: ${urls.length} total`);
+    logger.debug(`[Downloader] Fetching URLs: ${urls.join(', ')}`);
+
+    const { payload, contentType } = await this.fetchPayload(urls, fetchHeaders, timeoutMs);
+    const extension = downloadSource.extension ?? this.resolveExtensionFromContentType(contentType, defaultExtension);
+    return { payload, extension };
+  }
+
+  private async fetchPayload(urls: string[], fetchHeaders: Record<string, string>, timeoutMs = 60000): Promise<{ payload: Buffer; contentType?: string }> {
     const buffers: Buffer[] = [];
     let contentType: string | undefined;
 
     for (const url of urls) {
-      const response = await axios.get(url, { responseType: 'arraybuffer', timeout: 60000, headers: fetchHeaders });
+      const response = await axios.get(url, { responseType: 'arraybuffer', timeout: timeoutMs, headers: fetchHeaders });
       if (!contentType) {
         const ct = response.headers['content-type'];
         contentType = typeof ct === 'string' ? ct : undefined;
