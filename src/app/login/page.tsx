@@ -2,6 +2,10 @@ import { Button } from "antd";
 import { redirect } from "next/navigation";
 import { authEnabled, signIn } from "@/auth";
 
+// Render per request: authEnabled depends on the environment of the running container, not of the build.
+// Otherwise the build bakes in the redirect to "/", which sends visitors straight back here.
+export const dynamic = "force-dynamic";
+
 export default async function LoginPage({ searchParams }: {
   searchParams: Promise<{ callbackUrl?: string; error?: string }>
 }) {
