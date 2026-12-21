@@ -1,7 +1,7 @@
 import dotenv from 'dotenv';
 
 // Reads .env from the working directory. Not through `new URL('../../.env', import.meta.url)`:
-// webpack sees that as an asset and copies .env, secrets included, into the public .next/static folder.
+// webpack sees that as an asset and copies .env, secrets included, into the build output.
 dotenv.config();
 
 class Config {

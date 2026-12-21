@@ -27,6 +27,8 @@ It is intended to be used alongside self-hosted music servers such as **Navidrom
 ## Getting started
 Copy the `example.env` file to `.env` and fill in the required environment variables. If you use docker-compose, you can also copy `docker-compose.example.yml` to `docker-compose.yml`, it will use the `.env` file automatically.
 
+The container runs without root, as user ID 1000. That user needs write access to the mounted music and data folders, for example with `sudo chown -R 1000:1000 ./music`.
+
 ### .env variables
 #### Required
 - `TIDAL_CLIENT_ID`: Your TIDAL API client ID.
