@@ -9,6 +9,7 @@ export default class MusicBrainz {
     appContactInfo: 'https://github.com/davidofsky/music-yoinker',
   });
 
+  private static readonly TIMEOUT_MS = 10_000;
   private static readonly MAX_CACHED_ALBUMS = 50;
   private static albumGenres = new Map<string, Promise<string[]>>();
 
@@ -36,6 +37,19 @@ export default class MusicBrainz {
     return genres;
   }
 
+  // The client has no timeout of its own, and downloads wait for the genres.
+  private static async withTimeout<T>(request: Promise<T>): Promise<T> {
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`MusicBrainz did not answer within ${this.TIMEOUT_MS / 1000}s`)), this.TIMEOUT_MS);
+    });
+    try {
+      return await Promise.race([request, timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   public static async getGenres(
     title: string,
     artist: string,
@@ -44,9 +58,12 @@ export default class MusicBrainz {
   ): Promise<string[]> {
     logger.info(`Retrieving release from MusicBrainz for '${title}' by '${artist}'.`)
     const query = `artist:"${artist}" AND releasegroup:"${title}" AND firstreleasedate:${year}`;
-    const result = await this.mbApi.search('release-group', { query });
+    const result = await this.withTimeout(this.mbApi.search('release-group', { query }));
 
-    if (!result['release-groups'] || result['release-groups'].length === 0) {
+    // An error response has no list at all, which is not the same as "nothing found".
+    if (!result['release-groups']) throw new Error('MusicBrainz returned no search result');
+
+    if (result['release-groups'].length === 0) {
       logger.warn(`Failed to get release from MusicBrainz for '${title}' by '${artist}'.`)
       return [];
     }

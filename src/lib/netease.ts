@@ -47,6 +47,12 @@ interface NeteaseSongUrl {
   freeTrialInfo: unknown;
 }
 
+export interface AlbumDetails {
+  albumArtist: string;
+  releaseDate: string;
+  copyright: string;
+}
+
 // Search types of /search
 const SONG = 1;
 const ALBUM = 10;
@@ -57,22 +63,26 @@ const EXPLICIT_MARK = 1048576;
 class Netease {
   private static readonly RETRY_DELAY_MS = 2000;
   private static readonly TIMEOUT_MS = 30000;
+  private static readonly SEARCH_TIMEOUT_MS = 8000;
+  private static readonly MAX_CACHED_ALBUMS = 20;
   private static readonly SEARCH_LIMIT = 30;
   private static readonly RELEASES_PAGE_SIZE = 100;
   private static readonly RELEASES_MAX_PAGES = 10;
   private static sourceIndex = 0;
 
-  private static async get<T>(path: string, params: Record<string, string | number>): Promise<T> {
+  // quick: for searches, which hold up the results of the other providers. One short try per source.
+  private static async get<T>(path: string, params: Record<string, string | number>, quick = false): Promise<T> {
     const sources = Config.NETEASE_SOURCES;
     if (sources.length === 0) throw new Error('[Netease] No NetEase sources configured');
-    const totalAttempts = sources.length * Config.DOWNLOAD_MAX_RETRIES;
+    const totalAttempts = sources.length * (quick ? 1 : Config.DOWNLOAD_MAX_RETRIES);
+    const timeout = quick ? this.SEARCH_TIMEOUT_MS : this.TIMEOUT_MS;
     let lastError = '';
 
     for (let attempt = 0; attempt < totalAttempts; attempt++) {
       const source = sources[this.sourceIndex % sources.length];
       try {
         logger.info(`[Netease] GET ${path}, attempt ${attempt + 1}/${totalAttempts} using source: ${source}`);
-        const { data } = await axios.get<T & { code?: number }>(`${source}${path}`, { params, timeout: this.TIMEOUT_MS });
+        const { data } = await axios.get<T & { code?: number }>(`${source}${path}`, { params, timeout });
         // Errors can also arrive as HTTP 200 with another code in the body.
         if (data?.code !== 200) throw new Error(`Unexpected response code: ${data?.code}`);
         return data;
@@ -80,14 +90,14 @@ class Netease {
         lastError = (error as Error)?.message ?? String(error);
         logger.error(`[Netease] ${path} failed with source ${source}: ${lastError}`);
         this.sourceIndex = (this.sourceIndex + 1) % sources.length;
-        if (attempt < totalAttempts - 1) await new Promise(resolve => setTimeout(resolve, this.RETRY_DELAY_MS));
+        if (!quick && attempt < totalAttempts - 1) await new Promise(resolve => setTimeout(resolve, this.RETRY_DELAY_MS));
       }
     }
     throw new Error(`[Netease] ${path}: all ${totalAttempts} attempts failed. Last error: ${lastError}`);
   }
 
   private static async search<T>(keywords: string, type: number, limit: number): Promise<T | undefined> {
-    return (await this.get<{ result?: T }>('/search', { keywords, type, limit })).result;
+    return (await this.get<{ result?: T }>('/search', { keywords, type, limit }, true)).result;
   }
 
   public static async searchAlbum(query: string): Promise<IAlbum[]> {
@@ -105,7 +115,7 @@ class Netease {
     const result = await this.search<{ songs?: { id: number }[] }>(query, SONG, limit);
     const ids = (result?.songs ?? []).map(s => s.id);
     if (ids.length === 0) return [];
-    const { songs } = await this.get<{ songs?: NeteaseSong[] }>('/song/detail', { ids: ids.join(',') });
+    const { songs } = await this.get<{ songs?: NeteaseSong[] }>('/song/detail', { ids: ids.join(',') }, true);
     return (songs ?? []).map(s => this.mapTrack(s));
   }
 
@@ -114,6 +124,33 @@ class Netease {
     return (songs ?? [])
       .map(s => this.mapTrack(s, album))
       .sort((a, b) => a.volumeNumber - b.volumeNumber || a.trackNumber - b.trackNumber);
+  }
+
+  private static albumDetails = new Map<number, Promise<AlbumDetails | null>>();
+
+  /**
+   * Songs found through search only name their performers, which is wrong for compilations.
+   * Null when the lookup fails. Cached, because the tracks of an album are downloaded together.
+   */
+  public static getAlbumDetails(id: number): Promise<AlbumDetails | null> {
+    const cached = this.albumDetails.get(id);
+    if (cached) return cached;
+
+    const details = this.get<{ album?: NeteaseAlbum }>('/album', { id }, true)
+      .then(({ album }) => album ? {
+        albumArtist: album.artist?.name ?? '',
+        releaseDate: this.date(album.publishTime),
+        copyright: album.company ?? '',
+      } : null)
+      .catch(() => {
+        this.albumDetails.delete(id);
+        return null;
+      });
+    this.albumDetails.set(id, details);
+    if (this.albumDetails.size > this.MAX_CACHED_ALBUMS) {
+      this.albumDetails.delete(this.albumDetails.keys().next().value!);
+    }
+    return details;
   }
 
   public static async searchArtistAlbums(id: string): Promise<IAlbum[]> {

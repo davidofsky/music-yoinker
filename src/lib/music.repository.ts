@@ -26,8 +26,9 @@ class MusicRepository {
   }
 
   private getProvider(source?: string | null): IProvider {
-    const provider = this.providers.find(p => p.source === source) ?? this.providers[0];
-    if (!provider) throw new Error('No music providers configured');
+    // Ids only mean something to their own source, so never hand them to another one.
+    const provider = source ? this.providers.find(p => p.source === source) : this.providers[0];
+    if (!provider) throw new Error(source ? `Music provider '${source}' is not configured` : 'No music providers configured');
     return provider;
   }
 
