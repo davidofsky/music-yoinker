@@ -43,6 +43,10 @@ class Config {
     return process.env.QOBUZ_DL_PASSWORD || '';
   }
 
+  static get NETEASE_SOURCES(): string[] {
+    return (process.env.NETEASE_SOURCES || '').split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean);
+  }
+
   static get LUCIDA_API_URL(): string {
     return process.env.LUCIDA_API_URL || '';
   }

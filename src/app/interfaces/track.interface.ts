@@ -1,3 +1,4 @@
+import { MusicSource } from "./source.interface";
 import { ISimpleAlbum } from './album.interface';
 import { ISimpleArtist } from './artist.interface';
 
@@ -43,7 +44,7 @@ export interface ITrack {
   /** Custom properties */
   artwork: string;
   isDownloaded: boolean;
-  source?: 'tidal' | 'qobuz';
+  source?: MusicSource;
   releaseDate?: string;
   albumArtist?: string;
 }

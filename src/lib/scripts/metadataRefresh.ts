@@ -1,9 +1,11 @@
+import { sourceLabel } from '@/app/interfaces/source.interface';
 import fs from 'fs';
 import path from 'path';
 import tmp from 'tmp';
 import logger from '../logger';
 import musicRepository from '../music.repository';
 import Tidal from '../tidal';
+import MusicBrainz from '../musicbrainz';
 import { PegTheFile } from '../pegger';
 import Version from '../version';
 import { IAlbum } from '../../app/interfaces/album.interface';
@@ -285,11 +287,13 @@ class MetadataRefreshService {
       };
     }
 
+    const albumArtist = bestAlbum.artists?.[0]?.name || metadata.artist || metadata.albumartist || '';
+    const releaseDate = bestAlbum.releaseDate || metadata.date || '';
     return {
       album: bestAlbum,
-      albumArtist: bestAlbum.artists?.[0]?.name || metadata.artist || metadata.albumartist || '',
-      releaseDate: bestAlbum.releaseDate || metadata.date || '',
-      genres: [],
+      albumArtist,
+      releaseDate,
+      genres: await MusicBrainz.getAlbumGenres(bestAlbum.title, albumArtist, releaseDate),
       artwork: bestAlbum.artwork || tracks[0]?.artwork || '',
       tracks,
     };
@@ -310,14 +314,14 @@ class MetadataRefreshService {
       copyright: track.copyright || '',
       discNumber: track.volumeNumber?.toString() || '',
       duration: track.duration?.toString() || '',
-      popularity: track.popularity?.toString() || '',
-      bpm: track.bpm?.toString() || '',
+      popularity: track.popularity ? track.popularity.toString() : '',
+      bpm: track.bpm ? track.bpm.toString() : '',
       key: track.key || '',
       keyScale: track.keyScale || '',
       explicit: track.explicit?.toString() || '',
       track: track.trackNumber?.toString() || '',
       appVersion: Version.APP_VERSION,
-      source: track.source === 'qobuz' ? 'Qobuz' : 'Tidal',
+      source: sourceLabel(track.source),
       artwork,
     };
   }

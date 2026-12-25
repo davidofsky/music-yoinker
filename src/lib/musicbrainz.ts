@@ -9,6 +9,33 @@ export default class MusicBrainz {
     appContactInfo: 'https://github.com/davidofsky/music-yoinker',
   });
 
+  private static readonly MAX_CACHED_ALBUMS = 50;
+  private static albumGenres = new Map<string, Promise<string[]>>();
+
+  /**
+   * Genres for an album; empty when the lookup fails, so it never blocks a download.
+   * Tracks of one album download side by side, so they share a single request.
+   */
+  public static getAlbumGenres(title: string, artist: string, releaseDate: string): Promise<string[]> {
+    const year = releaseDate.split('-')[0];
+    if (!title || !artist || !year) return Promise.resolve([]);
+
+    const key = JSON.stringify([title, artist, year]);
+    const cached = this.albumGenres.get(key);
+    if (cached) return cached;
+
+    const genres = this.getGenres(title, artist, year).catch(err => {
+      logger.warn(`Genre lookup failed for '${title}' by '${artist}', continuing without genres: ${err?.message ?? err}`);
+      this.albumGenres.delete(key); // a failure is not an answer: the next track tries again
+      return [];
+    });
+    this.albumGenres.set(key, genres);
+    if (this.albumGenres.size > this.MAX_CACHED_ALBUMS) {
+      this.albumGenres.delete(this.albumGenres.keys().next().value!);
+    }
+    return genres;
+  }
+
   public static async getGenres(
     title: string,
     artist: string,

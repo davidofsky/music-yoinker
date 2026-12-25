@@ -1,10 +1,11 @@
 import { IAlbum } from '@/app/interfaces/album.interface';
 import { ITrack } from '@/app/interfaces/track.interface';
 import { IArtist } from '@/app/interfaces/artist.interface';
+import { MusicSource } from '@/app/interfaces/source.interface';
 import { DownloadTrackSource } from '@/lib/hifi';
 
 export interface IProvider {
-  readonly source: 'tidal' | 'qobuz';
+  readonly source: MusicSource;
   searchAlbum(query: string): Promise<IAlbum[]>;
   searchArtist(query: string): Promise<IArtist[]>;
   searchTrack(query: string): Promise<ITrack[]>;

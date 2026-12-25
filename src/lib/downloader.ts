@@ -3,6 +3,7 @@ import tmp from 'tmp';
 import axios, { AxiosError } from "axios";
 import path from 'path';
 import Tidal from "./tidal"
+import MusicBrainz from './musicbrainz';
 import Lucida from './lucida';
 import { broadcast, Topic } from '@/lib/broadcast';
 import { PegTheFile } from './pegger';
@@ -11,6 +12,7 @@ import musicRepository from './music.repository'
 import logger from './logger';
 import Config from './config';
 import Version from './version';
+import { sourceLabel } from '@/app/interfaces/source.interface';
 import { ITrack } from '@/app/interfaces/track.interface';
 import { IAlbum } from '@/app/interfaces/album.interface';
 
@@ -111,13 +113,21 @@ class Downloader {
   }
 
 
+  // For sources whose tracks already carry their album details.
+  private async albumFromTrack(track: ITrack) {
+    const albumArtist = track.albumArtist || track.artist.name;
+    const releaseDate = track.releaseDate || '';
+    const genres = await MusicBrainz.getAlbumGenres(track.album.title, albumArtist, releaseDate);
+    return { albumArtist, releaseDate, genres };
+  }
+
   private async downloadTrack(track: ITrack) {
     let tmpFile: tmp.FileResult | null = null;
 
     try {
       logger.info(`Downloading track: ${track.title}`);
-      const tidalAlbum = track.source === 'qobuz'
-        ? Promise.resolve({ albumArtist: track.albumArtist || track.artist.name, releaseDate: track.releaseDate || '', genres: [] as string[] })
+      const tidalAlbum = track.source === 'qobuz' || track.source === 'netease'
+        ? this.albumFromTrack(track)
         : Tidal.getAlbum(track.album.id.toString()).catch(err => {
           logger.error(`[Downloader] Failed to fetch Tidal album metadata for genre tagging, continuing without genres:`, err);
           return { albumArtist: track.artist.name, releaseDate: track.releaseDate || '', genres: [] as string[] };
@@ -175,14 +185,14 @@ class Downloader {
         copyright: track.copyright || "",
         discNumber: track.volumeNumber?.toString() || "",
         duration: track.duration?.toString() || "",
-        popularity: track.popularity?.toString() || "",
-        bpm: track.bpm?.toString() || "",
+        popularity: track.popularity ? track.popularity.toString() : "",
+        bpm: track.bpm ? track.bpm.toString() : "",
         key: track.key,
         keyScale: track.keyScale || "",
         explicit: track.explicit?.toString() || "",
         track: track.trackNumber?.toString() || "",
         appVersion: Version.APP_VERSION,
-        source: track.source === 'qobuz' ? 'Qobuz' : 'Tidal'
+        source: sourceLabel(track.source)
       }, track.artwork);
 
       // Move file to correct destination

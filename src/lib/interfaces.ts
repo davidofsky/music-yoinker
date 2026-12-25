@@ -1,11 +1,12 @@
 import { ITrack } from "@/app/interfaces/track.interface"
+import { MusicSource } from "@/app/interfaces/source.interface"
 
 export interface DisplayItem {
   Type: "Album" | "Single"
   Title: string
   Artist: string
   ArtistId?: number
-  Source?: 'tidal' | 'qobuz'
+  Source?: MusicSource
   Tracks: ITrack[]
   ReleaseDate?: string
 }
