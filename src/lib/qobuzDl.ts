@@ -153,9 +153,9 @@ class QobuzDl {
     return pages;
   }
 
-  public static async searchAlbum(query: string): Promise<IAlbum[]> {
+  public static async searchAlbum(query: string, pageCount = this.SEARCH_PAGES): Promise<IAlbum[]> {
     return this.retryWithSourceCycle(async (sourceUrl) => {
-      const pages = await this.searchPages(sourceUrl, query);
+      const pages = await this.searchPages(sourceUrl, query, pageCount);
       return pages.flatMap(p => p?.albums?.items || []).map(a => this.mapAlbum(a));
     }, 'QobuzSearchAlbum');
   }

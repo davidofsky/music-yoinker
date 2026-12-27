@@ -44,7 +44,7 @@ const NO_MATCH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const stripAccents = (s: string) => s.normalize('NFKD').replace(/[̀-ͯ]/g, '');
 // Any script counts, or Chinese and Japanese names would all become empty and equal.
 const words = (s: string) => s.replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
-const NOISE = /\b(remaster(ed)?|radio edit|single version|album version|edit|mono|stereo|deluxe|explicit|clean|bonus track|feat\.?|ft\.?|featuring|with)\b/i;
+export const NOISE = /\b(remaster(ed)?|radio edit|single version|album version|edit|mono|stereo|deluxe|explicit|clean|bonus track|feat\.?|ft\.?|featuring|with)\b/i;
 const VARIANT = /\b(live|remix|acoustic|instrumental|karaoke|demo|cover|sped up|slowed|reverb)\b/i;
 
 // "Song (Remastered) - Radio Edit" equals "song"; "Song (Live)" doesn't.
@@ -63,6 +63,21 @@ export function normArtist(name: string): string {
 }
 
 const trackKey = (t: { artist: string; title: string }) => `${normArtist(t.artist)}|${normTitle(t.title)}`;
+
+// Results with the same title and one of the artists, and no live/remix unless asked for.
+export function matchingTracks(results: ITrack[], wantedTitle: string, wantedArtists: string[]): ITrack[] {
+  const title = normTitle(wantedTitle);
+  const artists = wantedArtists.map(normArtist);
+  const wantsVariant = VARIANT.test(wantedTitle);
+
+  const same = results.filter(r => {
+    if (normTitle(r.title) !== title) return false;
+    const names = [r.artist, ...(r.artists ?? [])].filter(Boolean).map(a => normArtist(a.name));
+    return names.some(n => artists.some(a => n === a || a.startsWith(`${n} `)));
+  });
+  const sameKind = same.filter(r => VARIANT.test(`${r.title} ${r.version ?? ''}`) === wantsVariant);
+  return sameKind.length === 0 && wantsVariant ? same : sameKind;
+}
 
 // helpers
 
@@ -187,21 +202,6 @@ class Discovery {
 
   // matching
 
-  // Same title and artist, and no live/remix unless asked for.
-  private pick(results: ITrack[], wanted: { artist: string; title: string }): ITrack | null {
-    const title = normTitle(wanted.title);
-    const artist = normArtist(wanted.artist);
-    const wantsVariant = VARIANT.test(wanted.title);
-
-    const same = results.filter(r => {
-      if (normTitle(r.title) !== title) return false;
-      const names = [r.artist, ...(r.artists ?? [])].filter(Boolean).map(a => normArtist(a.name));
-      return names.some(n => n === artist || artist.startsWith(`${n} `));
-    });
-    const isVariant = (r: ITrack) => VARIANT.test(`${r.title} ${r.version ?? ''}`);
-    return same.find(r => isVariant(r) === wantsVariant) ?? (wantsVariant ? same[0] : null) ?? null;
-  }
-
   private async matchOne(wanted: { artist: string; title: string }): Promise<ITrack | null> {
     const cache = this.matches;
     const key = trackKey(wanted);
@@ -218,7 +218,7 @@ class Discovery {
         failure = err; // another source may still have it
         continue;
       }
-      const track = this.pick(results, wanted);
+      const track = matchingTracks(results, wanted.title, [wanted.artist])[0];
       if (track) {
         cache.set(key, { at: Date.now(), track });
         return track;

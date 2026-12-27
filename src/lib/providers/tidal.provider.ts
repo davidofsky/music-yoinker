@@ -11,5 +11,6 @@ export class TidalProvider implements IProvider {
   searchArtistSingles(id: string) { return Hifi.searchArtistSingles(id); }
   downloadTrack(id: string) { return Hifi.downloadTrack(id); }
   matchTrack(query: string) { return Hifi.searchTrack(query); }
+  matchAlbum(query: string) { return Hifi.searchAlbum(query); }
   previewTrack(id: string) { return Hifi.downloadTrack(id, 'HIGH'); }
 }

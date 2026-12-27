@@ -53,6 +53,7 @@ class MusicRepository {
   // Preference order: Tidal first, Qobuz is rate-limited, NetEase has the least metadata.
   get sources(): IProvider['source'][] { return this.providers.map(p => p.source); }
   matchTrack(query: string, source: IProvider['source']): Promise<ITrack[]> { return this.getProvider(source).matchTrack(query); }
+  matchAlbum(query: string, source: IProvider['source']): Promise<IAlbum[]> { return this.getProvider(source).matchAlbum(query); }
 }
 
 declare global {
