@@ -1,9 +1,12 @@
+import { sourceLabel } from '@/app/interfaces/source.interface';
 import fs from 'fs';
 import path from 'path';
 import tmp from 'tmp';
 import logger from '../logger';
 import musicRepository from '../music.repository';
 import Tidal from '../tidal';
+import MusicBrainz from '../musicbrainz';
+import Netease from '../netease';
 import { PegTheFile } from '../pegger';
 import Version from '../version';
 import { IAlbum } from '../../app/interfaces/album.interface';
@@ -52,6 +55,12 @@ interface ResolvedAlbumMetadata {
   tracks: ITrack[];
 }
 
+// An album needs more than a matching artist, or another album's tags get written.
+const MIN_ALBUM_SCORE = 40;
+const MIN_TRACK_SCORE = 25;
+// Same title and artist: no need to try the remaining queries.
+const SURE_TRACK_SCORE = 90;
+
 class MetadataRefreshService {
   private async extractMetadata(filePath: string): Promise<FileMetadata> {
     return addMetadata(filePath);
@@ -79,9 +88,16 @@ class MetadataRefreshService {
 
   private normalize(value?: string): string {
     return (value || '')
+      .normalize('NFKC')
       .toLowerCase()
-      .replace(/[^a-z0-9]+/g, ' ')
+      .replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ')
       .trim();
+  }
+
+  // NetEase has the least metadata, so it may not replace the tags of another source.
+  private isAllowedSource(source: string | undefined, metadata: FileMetadata): boolean {
+    const fileSource = metadata.source?.toLowerCase();
+    return source !== 'netease' || !fileSource || fileSource === 'netease';
   }
 
   private parseNumberTag(value?: string): number | null {
@@ -143,7 +159,7 @@ class MetadataRefreshService {
 
     if (fileTitle && trackTitle === fileTitle) score += 60;
     else if (fileTitle && trackTitle.includes(fileTitle)) score += 35;
-    else if (fileTitle && fileTitle.includes(trackTitle)) score += 25;
+    else if (trackTitle && fileTitle.includes(trackTitle)) score += 25;
 
     if (fileArtist && trackArtist === fileArtist) score += 30;
     else if (fileArtist && trackArtist.includes(fileArtist)) score += 15;
@@ -171,7 +187,7 @@ class MetadataRefreshService {
 
     if (fileAlbum && albumTitle === fileAlbum) score += 50;
     else if (fileAlbum && albumTitle.includes(fileAlbum)) score += 25;
-    else if (fileAlbum && fileAlbum.includes(albumTitle)) score += 15;
+    else if (albumTitle && fileAlbum.includes(albumTitle)) score += 15;
 
     if (fileArtist && albumArtist === fileArtist) score += 30;
     else if (fileArtist && albumArtist.includes(fileArtist)) score += 15;
@@ -182,23 +198,23 @@ class MetadataRefreshService {
   private async resolveTrackBySearch(metadata: FileMetadata): Promise<ITrack | null> {
     const queries = this.buildSearchQueries(metadata);
     const preferredSource = metadata.source?.toLowerCase();
-    const allResults: ITrack[] = [];
+    const fileTitle = this.normalize(metadata.title);
+    let best: { track: ITrack; score: number } | null = null;
 
     for (const query of queries) {
-      const results = await musicRepository.searchTrack(query);
-      allResults.push(...results);
-      if (results.length > 0) break;
+      for (const track of await musicRepository.searchTrack(query)) {
+        if (!this.isAllowedSource(track.source, metadata)) continue;
+        // A track number alone says nothing here: searches also return unrelated songs.
+        const title = this.normalize(track.title);
+        if (fileTitle && (!title || (!title.includes(fileTitle) && !fileTitle.includes(title)))) continue;
+
+        const score = this.scoreTrackCandidate(track, metadata, preferredSource);
+        if (!best || score > best.score) best = { track, score };
+      }
+      if (best && best.score >= SURE_TRACK_SCORE) break;
     }
 
-    if (allResults.length === 0) return null;
-
-    const ranked = allResults
-      .map(track => ({ track, score: this.scoreTrackCandidate(track, metadata, preferredSource) }))
-      .sort((a, b) => b.score - a.score);
-
-    const best = ranked[0];
-    if (!best || best.score < 25) return null;
-    return best.track;
+    return best && best.score >= MIN_TRACK_SCORE ? best.track : null;
   }
 
   private selectTrackFromAlbum(metadata: FileMetadata, albumTracks: ITrack[]): { track: ITrack; score: number } | null {
@@ -221,7 +237,7 @@ class MetadataRefreshService {
         const trackTitle = this.normalize(track.title);
         if (normalizedTitle && trackTitle === normalizedTitle) score += 35;
         else if (normalizedTitle && trackTitle.includes(normalizedTitle)) score += 20;
-        else if (normalizedTitle && normalizedTitle.includes(trackTitle)) score += 10;
+        else if (trackTitle && normalizedTitle.includes(trackTitle)) score += 10;
 
         return { track, score };
       })
@@ -235,7 +251,6 @@ class MetadataRefreshService {
 
   private async resolveAlbumMetadata(metadata: FileMetadata): Promise<ResolvedAlbumMetadata | null> {
     const queries = this.buildAlbumSearchQueries(metadata);
-    const preferredSource = metadata.source?.toLowerCase();
     let bestAlbum: IAlbum & { source?: string } | null = null;
     let bestScore = -1;
 
@@ -243,7 +258,7 @@ class MetadataRefreshService {
       let results: Array<IAlbum & { source?: string }> = [];
 
       try {
-        results = await musicRepository.searchAlbum(query);
+        results = (await musicRepository.searchAlbum(query)).filter(album => this.isAllowedSource(album.source, metadata));
       } catch (error) {
         logger.warn(`[MetadataRefresh] Album search failed for query "${query}":`, error);
         continue;
@@ -263,14 +278,15 @@ class MetadataRefreshService {
         bestScore = candidate.score;
       }
 
-      if (bestScore >= 40) {
+      if (bestScore >= MIN_ALBUM_SCORE) {
         break;
       }
     }
 
-    if (!bestAlbum) return null;
+    if (!bestAlbum || bestScore < MIN_ALBUM_SCORE) return null;
 
-    const tracks = await musicRepository.searchAlbumTracks(String(bestAlbum.id), bestAlbum.source ?? preferredSource ?? undefined);
+    // Only Tidal results come without a source.
+    const tracks = await musicRepository.searchAlbumTracks(String(bestAlbum.id), bestAlbum.source ?? 'tidal');
     if (tracks.length === 0) return null;
 
     if (bestAlbum.source === 'tidal') {
@@ -285,21 +301,23 @@ class MetadataRefreshService {
       };
     }
 
+    const albumArtist = bestAlbum.artists?.[0]?.name || metadata.artist || metadata.albumartist || '';
+    const releaseDate = bestAlbum.releaseDate || metadata.date || '';
     return {
       album: bestAlbum,
-      albumArtist: bestAlbum.artists?.[0]?.name || metadata.artist || metadata.albumartist || '',
-      releaseDate: bestAlbum.releaseDate || metadata.date || '',
-      genres: [],
+      albumArtist,
+      releaseDate,
+      genres: await MusicBrainz.getAlbumGenres(bestAlbum.title, albumArtist, releaseDate),
       artwork: bestAlbum.artwork || tracks[0]?.artwork || '',
       tracks,
     };
   }
 
-  private buildMetadata(trackInfo: ResolvedTrackMetadata): Record<string, string> {
+  private buildMetadata(trackInfo: ResolvedTrackMetadata, current: FileMetadata): Record<string, string> {
     const { track, albumArtist, releaseDate, genres, artwork } = trackInfo;
     const version = track.version && track.version.toString().trim() !== '' ? ` (${track.version.toString().trim()})` : '';
 
-    return {
+    const next: Record<string, string> = {
       title: `${track.title}${version}`,
       album: track.album?.title || '',
       artist: track.artist?.name || albumArtist || '',
@@ -310,16 +328,22 @@ class MetadataRefreshService {
       copyright: track.copyright || '',
       discNumber: track.volumeNumber?.toString() || '',
       duration: track.duration?.toString() || '',
-      popularity: track.popularity?.toString() || '',
-      bpm: track.bpm?.toString() || '',
+      popularity: track.popularity ? track.popularity.toString() : '',
+      bpm: track.bpm ? track.bpm.toString() : '',
       key: track.key || '',
       keyScale: track.keyScale || '',
       explicit: track.explicit?.toString() || '',
       track: track.trackNumber?.toString() || '',
       appVersion: Version.APP_VERSION,
-      source: track.source === 'qobuz' ? 'Qobuz' : 'Tidal',
+      source: sourceLabel(track.source),
       artwork,
     };
+
+    // ffmpeg keeps tags that aren't mentioned and deletes empty ones, so leave out what is
+    // unknown. Only the meaningless zeros of older versions are cleared.
+    return Object.fromEntries(Object.entries(next).filter(([key, value]) =>
+      value !== '' || (['bpm', 'popularity'].includes(key) && current[key] === '0')
+    ));
   }
 
   private buildMetadataFromAlbum(track: ITrack, album: ResolvedAlbumMetadata): ResolvedTrackMetadata {
@@ -332,16 +356,19 @@ class MetadataRefreshService {
     };
   }
 
-  private buildMetadataFromSearch(track: ITrack): ResolvedTrackMetadata {
+  private async buildMetadataFromSearch(track: ITrack): Promise<ResolvedTrackMetadata> {
     if (track.source === 'tidal' && track.album?.id) {
       throw new Error('Tidal track metadata should be built from album context');
     }
 
+    const details = track.source === 'netease' ? await Netease.getAlbumDetails(track.album.id) : null;
+    const albumArtist = details?.albumArtist || track.albumArtist || track.artist?.name || '';
+    const releaseDate = details?.releaseDate || track.releaseDate || '';
     return {
-      track,
-      albumArtist: track.artist?.name || '',
-      releaseDate: track.releaseDate || '',
-      genres: [],
+      track: { ...track, copyright: track.copyright || details?.copyright || '' },
+      albumArtist,
+      releaseDate,
+      genres: await MusicBrainz.getAlbumGenres(track.album?.title || '', albumArtist, releaseDate),
       artwork: track.artwork || '',
     };
   }
@@ -371,7 +398,7 @@ class MetadataRefreshService {
     if (!resolved) {
       const track = await this.resolveTrackBySearch(metadata);
       if (track) {
-        resolved = this.buildMetadataFromSearch(track);
+        resolved = await this.buildMetadataFromSearch(track);
       }
     }
 
@@ -380,7 +407,7 @@ class MetadataRefreshService {
       return false;
     }
 
-    const nextMetadata = this.buildMetadata(resolved);
+    const nextMetadata = this.buildMetadata(resolved, metadata);
 
     if (dryRun) {
       logger.info(`[MetadataRefresh] Dry run: would refresh ${path.basename(filePath)} -> ${resolved.track.artist?.name} / ${resolved.track.album?.title} / ${resolved.track.title}`);
@@ -444,7 +471,7 @@ class MetadataRefreshService {
           if (!resolved) {
             const track = await this.resolveTrackBySearch(metadata);
             if (track) {
-              resolved = this.buildMetadataFromSearch(track);
+              resolved = await this.buildMetadataFromSearch(track);
             }
           }
 
@@ -454,7 +481,7 @@ class MetadataRefreshService {
             continue;
           }
 
-          const nextMetadata = this.buildMetadata(resolved);
+          const nextMetadata = this.buildMetadata(resolved, metadata);
 
           if (dryRun) {
             logger.info(`[MetadataRefresh] Dry run: would refresh ${path.basename(filePath)} -> ${resolved.track.artist?.name} / ${resolved.track.album?.title} / ${resolved.track.title}`);

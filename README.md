@@ -57,13 +57,14 @@ Then open http://localhost:3000, click "Log in" and enter the printed code. Run 
 #### Discovery (ListenBrainz)
 The Discover page suggests tracks you haven't heard yet, based on what you listen to on [ListenBrainz](https://listenbrainz.org), and lets you play them in the browser before adding them to your library. It only asks for your ListenBrainz username; nothing needs to be configured. See [docs/discovery.md](docs/discovery.md) for how it works.
 
-Any track, on any page, can also be played in the browser without downloading it. Previews stream at 320 kbps (AAC on Tidal, MP3 on Qobuz); downloads stay lossless.
+Any track, on any page, can also be played in the browser without downloading it. Previews stream at 320 kbps (AAC on Tidal, MP3 on Qobuz and NetEase); downloads stay lossless.
 
 #### Development
 - `MUSIC_DIRECTORY`: The path where music files will be stored outside the container. Make sure to map this to a persistent volume on your host machine.
 - `DATA_DIRECTORY`: The path where application data will be stored outside the container. Make sure to map this to a persistent volume on your host machine.
 
 #### Optional
+- `NETEASE_SOURCES`: (optional) Comma-separated base URLs of a hosted NeteaseCloudMusicApi, e.g. `https://ncm.squid.wtf/api`. Adds NetEase Cloud Music as a source; tracks without a lossless version there are not downloaded from it.
 - `CLEAN_EXISTING_DOWNLOADS`: (optional) Whether to clean existing downloads before downloading new albums. Default is `false`.
 - `CLEAN_EXISTING_DOWNLOADS_TTL_SECONDS`: (optional) Time-to-live in seconds for cleaning existing downloads. Default is `3600` (1 hour).
 - `TRACK_DISC_SEPARATOR`: (optional) Separator used between disc number and track number in filenames. Default is `.`. When you want to use special characters or spaces, wrap the value in quotes (e.g., `" - "`).

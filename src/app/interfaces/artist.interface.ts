@@ -1,3 +1,4 @@
+import { MusicSource } from "./source.interface";
 export interface IArtist extends ISimpleArtist {
   artistTypes: string[];
   url: string;
@@ -12,7 +13,7 @@ export interface IArtist extends ISimpleArtist {
   };
   userId: string | null;
   spotlighted: boolean;
-  source?: 'tidal' | 'qobuz';
+  source?: MusicSource;
 }
 
 export interface ISimpleArtist {

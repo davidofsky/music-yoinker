@@ -1,3 +1,4 @@
+import { MusicSource } from "./source.interface";
 import { ISimpleArtist } from "./artist.interface";
 
 export interface IAlbum extends ISimpleAlbum {
@@ -32,7 +33,7 @@ export interface IAlbum extends ISimpleAlbum {
   /** Custom properties */
   artwork: string;
   isDownloaded: boolean;
-  source?: 'tidal' | 'qobuz';
+  source?: MusicSource;
 }
 
 export interface ISimpleAlbum {

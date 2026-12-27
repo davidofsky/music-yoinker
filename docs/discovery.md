@@ -104,6 +104,7 @@ ListenBrainz only gives `artist + title`. To play or download a track, Yoinker s
 1. normalised title and main artist must both match;
 2. prefer the original version: no `live`, `remix`, `acoustic` and similar, unless the suggested title has them too;
 3. prefer Tidal when both providers have the track, because Qobuz allows only ~40 requests a minute.
+   NetEase, when configured, is tried last.
 
 Tracks with no good match are hidden, not shown greyed out.
 
@@ -142,7 +143,7 @@ The page leaves out tracks that are already in the library. A track you download
 
 Playback is a separate feature, but discovery depends on it:
 
-- `GET /api/preview?id=<trackId>&source=<tidal|qobuz>` resolves a stream URL through the
+- `GET /api/preview?id=<trackId>&source=<tidal|qobuz|netease>` resolves a stream URL through the
   provider and proxies it to the browser, forwarding `Range` so seeking works.
   It is a proxy because Qobuz needs Origin/Referer headers and the CDNs don't allow CORS.
 - Previews stream at **320k lossy** (Tidal `HIGH` AAC, Qobuz MP3 320): they start fast, seeking works, and they play on

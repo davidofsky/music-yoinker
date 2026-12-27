@@ -318,7 +318,7 @@ class QobuzDl {
     const albumTitle = t.album?.title || parentAlbum?.title || '';
     const albumId = t.album?.id || parentAlbum?.id || 0;
     const albumArtist = parentAlbum?.artist?.name || t.album?.artist?.name || t.performer?.name || '';
-    const releaseDate = parentAlbum?.release_date_original || '';
+    const releaseDate = parentAlbum?.release_date_original || t.album?.release_date_original || '';
     return {
       id: t.id,
       title: t.title,

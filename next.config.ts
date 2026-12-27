@@ -11,6 +11,10 @@ const nextConfig: NextConfig = {
 				protocol: 'https',
 				hostname: 'static.qobuz.com',
 			},
+			{
+				protocol: 'https',
+				hostname: '**.music.126.net',
+			},
 		],
 	},
 };

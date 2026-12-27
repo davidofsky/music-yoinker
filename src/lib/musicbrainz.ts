@@ -9,6 +9,47 @@ export default class MusicBrainz {
     appContactInfo: 'https://github.com/davidofsky/music-yoinker',
   });
 
+  private static readonly TIMEOUT_MS = 10_000;
+  private static readonly MAX_CACHED_ALBUMS = 50;
+  private static albumGenres = new Map<string, Promise<string[]>>();
+
+  /**
+   * Genres for an album; empty when the lookup fails, so it never blocks a download.
+   * Tracks of one album download side by side, so they share a single request.
+   */
+  public static getAlbumGenres(title: string, artist: string, releaseDate: string): Promise<string[]> {
+    const year = releaseDate.split('-')[0];
+    if (!title || !artist || !year) return Promise.resolve([]);
+
+    const key = JSON.stringify([title, artist, year]);
+    const cached = this.albumGenres.get(key);
+    if (cached) return cached;
+
+    const genres = this.getGenres(title, artist, year).catch(err => {
+      logger.warn(`Genre lookup failed for '${title}' by '${artist}', continuing without genres: ${err?.message ?? err}`);
+      this.albumGenres.delete(key); // a failure is not an answer: the next track tries again
+      return [];
+    });
+    this.albumGenres.set(key, genres);
+    if (this.albumGenres.size > this.MAX_CACHED_ALBUMS) {
+      this.albumGenres.delete(this.albumGenres.keys().next().value!);
+    }
+    return genres;
+  }
+
+  // The client has no timeout of its own, and downloads wait for the genres.
+  private static async withTimeout<T>(request: Promise<T>): Promise<T> {
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`MusicBrainz did not answer within ${this.TIMEOUT_MS / 1000}s`)), this.TIMEOUT_MS);
+    });
+    try {
+      return await Promise.race([request, timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   public static async getGenres(
     title: string,
     artist: string,
@@ -17,9 +58,12 @@ export default class MusicBrainz {
   ): Promise<string[]> {
     logger.info(`Retrieving release from MusicBrainz for '${title}' by '${artist}'.`)
     const query = `artist:"${artist}" AND releasegroup:"${title}" AND firstreleasedate:${year}`;
-    const result = await this.mbApi.search('release-group', { query });
+    const result = await this.withTimeout(this.mbApi.search('release-group', { query }));
 
-    if (!result['release-groups'] || result['release-groups'].length === 0) {
+    // An error response has no list at all, which is not the same as "nothing found".
+    if (!result['release-groups']) throw new Error('MusicBrainz returned no search result');
+
+    if (result['release-groups'].length === 0) {
       logger.warn(`Failed to get release from MusicBrainz for '${title}' by '${artist}'.`)
       return [];
     }

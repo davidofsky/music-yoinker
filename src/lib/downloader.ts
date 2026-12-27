@@ -3,6 +3,8 @@ import tmp from 'tmp';
 import axios, { AxiosError } from "axios";
 import path from 'path';
 import Tidal from "./tidal"
+import MusicBrainz from './musicbrainz';
+import Netease from './netease';
 import Lucida from './lucida';
 import { broadcast, Topic } from '@/lib/broadcast';
 import { PegTheFile } from './pegger';
@@ -11,8 +13,11 @@ import musicRepository from './music.repository'
 import logger from './logger';
 import Config from './config';
 import Version from './version';
+import { sourceLabel } from '@/app/interfaces/source.interface';
 import { ITrack } from '@/app/interfaces/track.interface';
 import { IAlbum } from '@/app/interfaces/album.interface';
+
+type AlbumInfo = { albumArtist: string; releaseDate: string; genres: string[]; copyright?: string };
 
 class Downloader {
   // Lucida spends most of each track preparing it, so a few run at once. The regular sources
@@ -111,13 +116,22 @@ class Downloader {
   }
 
 
+  // For sources whose tracks already carry their album details.
+  private async albumFromTrack(track: ITrack): Promise<AlbumInfo> {
+    const details = track.source === 'netease' ? await Netease.getAlbumDetails(track.album.id) : null;
+    const albumArtist = details?.albumArtist || track.albumArtist || track.artist.name;
+    const releaseDate = details?.releaseDate || track.releaseDate || '';
+    const genres = await MusicBrainz.getAlbumGenres(track.album.title, albumArtist, releaseDate);
+    return { albumArtist, releaseDate, genres, copyright: details?.copyright };
+  }
+
   private async downloadTrack(track: ITrack) {
     let tmpFile: tmp.FileResult | null = null;
 
     try {
       logger.info(`Downloading track: ${track.title}`);
-      const tidalAlbum = track.source === 'qobuz'
-        ? Promise.resolve({ albumArtist: track.albumArtist || track.artist.name, releaseDate: track.releaseDate || '', genres: [] as string[] })
+      const tidalAlbum: Promise<AlbumInfo> = track.source === 'qobuz' || track.source === 'netease'
+        ? this.albumFromTrack(track)
         : Tidal.getAlbum(track.album.id.toString()).catch(err => {
           logger.error(`[Downloader] Failed to fetch Tidal album metadata for genre tagging, continuing without genres:`, err);
           return { albumArtist: track.artist.name, releaseDate: track.releaseDate || '', genres: [] as string[] };
@@ -172,17 +186,17 @@ class Downloader {
         albumArtist: tidalAlbumResult.albumArtist,
         genre: tidalAlbumResult.genres.join(', '),
         isrc: track.isrc || "",
-        copyright: track.copyright || "",
+        copyright: track.copyright || tidalAlbumResult.copyright || "",
         discNumber: track.volumeNumber?.toString() || "",
         duration: track.duration?.toString() || "",
-        popularity: track.popularity?.toString() || "",
-        bpm: track.bpm?.toString() || "",
+        popularity: track.popularity ? track.popularity.toString() : "",
+        bpm: track.bpm ? track.bpm.toString() : "",
         key: track.key,
         keyScale: track.keyScale || "",
         explicit: track.explicit?.toString() || "",
         track: track.trackNumber?.toString() || "",
         appVersion: Version.APP_VERSION,
-        source: track.source === 'qobuz' ? 'Qobuz' : 'Tidal'
+        source: sourceLabel(track.source)
       }, track.artwork);
 
       // Move file to correct destination

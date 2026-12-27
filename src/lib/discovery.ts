@@ -42,26 +42,24 @@ const NO_MATCH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 // normalising
 
 const stripAccents = (s: string) => s.normalize('NFKD').replace(/[̀-ͯ]/g, '');
+// Any script counts, or Chinese and Japanese names would all become empty and equal.
+const words = (s: string) => s.replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
 const NOISE = /\b(remaster(ed)?|radio edit|single version|album version|edit|mono|stereo|deluxe|explicit|clean|bonus track|feat\.?|ft\.?|featuring|with)\b/i;
 const VARIANT = /\b(live|remix|acoustic|instrumental|karaoke|demo|cover|sped up|slowed|reverb)\b/i;
 
 // "Song (Remastered) - Radio Edit" equals "song"; "Song (Live)" doesn't.
 export function normTitle(title: string): string {
-  return stripAccents(title.toLowerCase())
+  return words(stripAccents(title.toLowerCase())
     .replace(/\s*[([]([^)\]]*)[)\]]/g, (_, inner: string) => (NOISE.test(inner) ? '' : ` ${inner}`))
     .replace(/\s+-\s+(.*)$/, (_, rest: string) => (NOISE.test(rest) ? '' : ` ${rest}`))
-    .replace(/&/g, 'and')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
+    .replace(/&/g, 'and')) || title.toLowerCase().trim();
 }
 
 export function normArtist(name: string): string {
-  return stripAccents(name.toLowerCase())
+  return words(stripAccents(name.toLowerCase())
     .replace(/\s+(feat\.?|ft\.?|featuring)\s.*$/, '')
     .replace(/^the\s+/, '')
-    .replace(/&/g, 'and')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
+    .replace(/&/g, 'and')) || name.toLowerCase().trim();
 }
 
 const trackKey = (t: { artist: string; title: string }) => `${normArtist(t.artist)}|${normTitle(t.title)}`;
@@ -211,14 +209,23 @@ class Discovery {
     if (hit && (hit.track || Date.now() - hit.at < NO_MATCH_TTL_MS)) return hit.track;
 
     const query = `${wanted.artist} ${wanted.title.replace(/\s*[([][^)\]]*[)\]]/g, '')}`;
+    let failure: unknown = null;
     for (const source of musicRepository.sources) {
-      // A failed search throws, so it isn't cached as missing.
-      const track = this.pick(await musicRepository.matchTrack(query, source), wanted);
+      let results: ITrack[];
+      try {
+        results = await musicRepository.matchTrack(query, source);
+      } catch (err) {
+        failure = err; // another source may still have it
+        continue;
+      }
+      const track = this.pick(results, wanted);
       if (track) {
         cache.set(key, { at: Date.now(), track });
         return track;
       }
     }
+    // Throw instead of caching it as missing: the source that failed might have it.
+    if (failure) throw failure;
     cache.set(key, { at: Date.now(), track: null });
     return null;
   }
