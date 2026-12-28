@@ -59,6 +59,9 @@ The Discover page suggests tracks you haven't heard yet, based on what you liste
 
 Any track, on any page, can also be played in the browser without downloading it. Previews stream at 320 kbps (AAC on Tidal, MP3 on Qobuz and NetEase); downloads stay lossless.
 
+#### Following artists
+Press "Follow" on an artist's page and their releases of the last 30 days show up on the homepage. Followed artists are checked once a day. Turn on "Download new releases" for an artist to also add everything released from that day on to your library automatically. The list is shared by everyone who uses the same Yoinker, and is stored in `DATA_DIRECTORY`.
+
 #### Spotify import
 The Import page downloads the songs of a Spotify playlist from your configured sources. Export the playlist to CSV with [Exportify](https://exportify.app) and drop the file on the page; no Spotify API keys are needed. Each song is taken from the album in the CSV if a source has it, and otherwise from another release. Lookups on Qobuz are spread out to stay within its rate limit, so long playlists take a while.
 
@@ -75,6 +78,7 @@ With `CLEAN_EXISTING_DOWNLOADS=true`, importing one song of an album first remov
 - `TRACK_DISC_SEPARATOR`: (optional) Separator used between disc number and track number in filenames. Default is `.`. When you want to use special characters or spaces, wrap the value in quotes (e.g., `" - "`).
 - `TRACK_TITLE_SEPARATOR`: (optional) Separator used between track number and track title in filenames. Default is ` `. When you want to use special characters or spaces, wrap the value in quotes (e.g., `" - "`).
 - `TRACK_PAD_LENGTH`: (optional) Number of digits to pad track numbers to. Default is `1`.
+- `RELEASE_CHECK_INTERVAL_HOURS`: (optional) Hours between checks for new releases of followed artists. Default is `24`; `0` turns the checks off.
 - `LOG_LEVEL`: (optional) Controls which log messages are shown in the console. Default is `info`. <br> Possible values are `error`, `warn`, `info`, `http`, `verbose`, `debug`, `silly`.
 
 ## Migrator
