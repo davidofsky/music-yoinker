@@ -26,7 +26,8 @@ interface QobuzAlbum {
   version?: string | null;
   duration: number;
   tracks_count: number;
-  release_date_original: string;
+  release_date_original?: string;
+  dates?: { original?: string };
   image: QobuzImage;
   artist: { id: number; name: string };
   artists?: Array<{ id: number; name: string; roles?: string[] }>;
@@ -296,10 +297,10 @@ class QobuzDl {
       numberOfTracks: a.tracks_count || 0,
       numberOfVideos: 0,
       numberOfVolumes: 1,
-      releaseDate: a.release_date_original || '',
+      releaseDate: a.release_date_original || a.dates?.original || '',
       copyright: a.copyright || '',
       type: 'ALBUM',
-      version: null,
+      version: a.version || null,
       url: '',
       explicit: a.parental_warning,
       upc: a.upc || '',
