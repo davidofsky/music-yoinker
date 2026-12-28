@@ -74,6 +74,9 @@ interface QobuzReleasesResult {
   items: QobuzAlbum[];
 }
 
+// Thrown instead of sending a search that the source would refuse.
+class SearchLimitError extends Error {}
+
 class QobuzDl {
   private static retryDelayInMs = 2000;
   private static qobuzSource = 0;
@@ -108,7 +111,7 @@ class QobuzDl {
         const reason = axiosBody ? JSON.stringify(axiosBody) : (error as Error)?.message;
         logger.error(`[${operationName}] Failed with source ${currentSource}: ${reason}`);
         this.qobuzSource = (this.qobuzSource + 1) % sources.length;
-        if (attempt < totalAttempts - 1) {
+        if (attempt < totalAttempts - 1 && !(error instanceof SearchLimitError)) {
           await this.sleep(this.retryDelayInMs);
         }
       }
@@ -122,12 +125,31 @@ class QobuzDl {
   private static readonly SEARCH_PAGE_SIZE = 10;
   private static readonly SEARCH_CACHE_TTL_MS = 30_000;
 
+  // arcod refuses the 14th search within a minute and the 160th within an hour, and refused searches
+  // count too. The pages of one search count once.
+  private static readonly MAX_SEARCHES_PER_MINUTE = 13;
+  private static readonly MAX_SEARCHES_PER_HOUR = 159;
+  // Background lookups leave this many searches a minute for the user.
+  private static readonly RESERVED_FOR_USER = 5;
+  private static searchTimes = new Map<string, number[]>();
+
+  private static countSearch(sourceUrl: string, background: boolean) {
+    const now = Date.now();
+    const times = (this.searchTimes.get(sourceUrl) ?? []).filter(t => now - t < 60 * 60_000);
+    const lastMinute = times.filter(t => now - t < 60_000).length;
+    const reserved = background ? this.RESERVED_FOR_USER : 0;
+    if (lastMinute >= this.MAX_SEARCHES_PER_MINUTE - reserved || times.length >= this.MAX_SEARCHES_PER_HOUR - reserved) {
+      throw new SearchLimitError('Search limit reached');
+    }
+    this.searchTimes.set(sourceUrl, [...times, now]);
+  }
+
   // One response holds albums, tracks and artists, but searchAlbum/searchArtist/searchTrack each
   // ask for it and the repository runs all three at once: nine identical requests per search,
-  // against a source that allows 40 a minute. Sharing the in-flight promise collapses them.
+  // against a source with a strict search limit. Sharing the in-flight promise collapses them.
   private static searchCache = new Map<string, { at: number; pages: Promise<QobuzSearchResults[]> }>();
 
-  private static async searchPages(sourceUrl: string, query: string, pageCount = this.SEARCH_PAGES): Promise<QobuzSearchResults[]> {
+  private static async searchPages(sourceUrl: string, query: string, pageCount = this.SEARCH_PAGES, background = false): Promise<QobuzSearchResults[]> {
     const key = `${sourceUrl}|${pageCount}|${query}`;
     const now = Date.now();
 
@@ -138,6 +160,7 @@ class QobuzDl {
     const cached = this.searchCache.get(key);
     if (cached) return cached.pages;
 
+    this.countSearch(sourceUrl, background);
     const pages = Promise.all(
       Array.from({ length: pageCount }, async (_, page) => {
         const result = await axios.get<{ success: boolean; data: QobuzSearchResults }>(`${sourceUrl}/api/get-music`, {
@@ -161,9 +184,9 @@ class QobuzDl {
     }, 'QobuzSearchAlbum');
   }
 
-  public static async searchArtist(query: string, pageCount = this.SEARCH_PAGES): Promise<IArtist[]> {
+  public static async searchArtist(query: string, pageCount = this.SEARCH_PAGES, background = false): Promise<IArtist[]> {
     return this.retryWithSourceCycle(async (sourceUrl) => {
-      const pages = await this.searchPages(sourceUrl, query, pageCount);
+      const pages = await this.searchPages(sourceUrl, query, pageCount, background);
       return pages.flatMap(p => p?.artists?.items || []).map(a => this.mapArtist(a));
     }, 'QobuzSearchArtist');
   }

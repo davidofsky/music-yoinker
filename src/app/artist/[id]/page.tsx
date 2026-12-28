@@ -1,9 +1,9 @@
 "use client"
-import { useContext, useEffect, useState } from "react"
+import { useContext, useEffect, useRef, useState } from "react"
 import { useParams, useRouter, useSearchParams } from "next/navigation"
 import axios from "axios"
 import Image from "next/image"
-import { Avatar, Button, Empty, Flex, Layout, Segmented, Typography } from "antd"
+import { Avatar, Button, Empty, Flex, Layout, Segmented, Spin, Typography } from "antd"
 import { FaArrowLeft, FaUser } from "react-icons/fa"
 import { LoadingCtx } from "@/app/context"
 import MediaGrid, { GRID_CONTENT_STYLE } from "@/app/components/MediaGrid/MediaGrid"
@@ -36,20 +36,24 @@ const Artist = ({ id, source }: { id: string; source: string | null }) => {
   const [releases, setReleases] = useState<Array<IAlbum>>([])
   const [similar, setSimilar] = useState<Array<IArtist> | null>(null)
   const [similarFailed, setSimilarFailed] = useState(false)
+  const similarLoading = useRef(false)
   const [name, setName] = useState('')
   const [picture, setPicture] = useState('')
 
   useEffect(() => {
+    // Has its own spinner: it can take a while, and the page stays usable meanwhile.
+    if (tab === 'similar') {
+      loadSimilar()
+      return
+    }
+
     let active = true
     const load = async () => {
       setLoading(true)
+      setReleases([])
       try {
-        if (tab === 'similar') await loadSimilar(() => active)
-        else {
-          setReleases([])
-          const fetched = await fetchReleases(tab)
-          if (active) setReleases(fetched)
-        }
+        const fetched = await fetchReleases(tab)
+        if (active) setReleases(fetched)
       } catch (error) {
         console.error("Failed to load artist:", error)
       } finally {
@@ -78,8 +82,10 @@ const Artist = ({ id, source }: { id: string; source: string | null }) => {
   const findArtist = (from: IAlbum[]) =>
     from.flatMap(a => a.artists).find(a => String(a.id) === id) ?? from[0]?.artists[0]
 
-  const loadSimilar = async (isActive: () => boolean) => {
-    if (similar) return
+  // Keeps going when you switch tabs, so coming back doesn't start over.
+  const loadSimilar = async () => {
+    if (similar || similarLoading.current) return
+    similarLoading.current = true
     setSimilarFailed(false)
     try {
       // The name only comes with the releases, and some artists have no albums.
@@ -89,10 +95,12 @@ const Artist = ({ id, source }: { id: string; source: string | null }) => {
       const result = artistName
         ? await axios.get<IArtist[]>("/api/artist/similar", { params: { name: artistName, source } })
         : { data: [] }
-      if (isActive()) setSimilar(result.data)
+      setSimilar(result.data)
     } catch (error) {
-      if (isActive()) setSimilarFailed(true)
-      throw error
+      console.error("Failed to load similar artists:", error)
+      setSimilarFailed(true)
+    } finally {
+      similarLoading.current = false
     }
   }
 
@@ -162,6 +170,7 @@ const Artist = ({ id, source }: { id: string; source: string | null }) => {
         {tab !== 'similar' && (
           <MediaGrid kind="album" items={releases} onDownloadsFinished={refreshReleases} />
         )}
+        {tab === 'similar' && !similar && !similarFailed && <Spin size="large" />}
         {tab === 'similar' && similarFailed && <Empty description="Could not load similar artists. Try again later." />}
         {tab === 'similar' && similar?.length === 0 && <Empty description="No similar artists found" />}
         {tab === 'similar' && similar && similar.length > 0 && <MediaGrid kind="artist" items={similar} />}

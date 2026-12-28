@@ -52,10 +52,12 @@ export default class MusicBrainz {
     }
   }
 
-  public static async searchArtists(name: string): Promise<{ id: string; name: string }[]> {
-    const query = `artist:"${name.replace(/["\\]/g, '\\$&')}"`;
+  // Also searches aliases: a Chinese or Japanese artist is often listed under the name in their own script.
+  public static async searchArtists(name: string): Promise<{ id: string; name: string; aliases?: { name: string }[] }[]> {
+    const phrase = `"${name.replace(/["\\]/g, '\\$&')}"`;
+    const query = `artist:${phrase} OR alias:${phrase}`;
     for (let attempt = 1; ; attempt++) {
-      const { artists } = await this.withTimeout(this.mbApi.search('artist', { query, limit: 10 }));
+      const { artists } = await this.withTimeout(this.mbApi.search('artist', { query, limit: 50 }));
       // No list means MusicBrainz was too busy to answer, which usually passes quickly.
       if (artists) return artists;
       if (attempt === this.SEARCH_ATTEMPTS) throw new Error('MusicBrainz returned no search result');
