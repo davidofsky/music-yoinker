@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { Flex, Layout, Segmented, theme } from "antd";
 import Logo from "../Logo/Logo";
 import DiscoverBanner from "../DiscoverBanner/DiscoverBanner";
+import FollowedReleases from "../FollowedReleases/FollowedReleases";
 import SearchBar from "../SearchBar/SearchBar";
 import MediaGrid, { GRID_CONTENT_STYLE } from "../MediaGrid/MediaGrid";
 import { OpenQueueCtx, OpenAlbumCtx, LoadingCtx } from "@/app/context";
@@ -124,7 +125,12 @@ const Browser = () => {
       </Header>
 
       <Content style={GRID_CONTENT_STYLE}>
-        {!searchParams.get('q') && <DiscoverBanner />}
+        {!searchParams.get('q') && (
+          <Flex vertical align="center" gap="large" style={{ width: '100%' }}>
+            <DiscoverBanner />
+            <FollowedReleases />
+          </Flex>
+        )}
         {searchParams.get('q') && browseMode === BrowseMode.Albums && (
           <MediaGrid kind="album" items={albums} onDownloadsFinished={refreshResults} />
         )}

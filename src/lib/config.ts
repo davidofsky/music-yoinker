@@ -91,6 +91,11 @@ class Config {
     return Number.isFinite(n) && n > 0 ? n : 3;
   }
 
+  static get RELEASE_CHECK_INTERVAL_HOURS(): number {
+    const n = parseFloat(process.env.RELEASE_CHECK_INTERVAL_HOURS ?? '');
+    return Number.isFinite(n) && n >= 0 ? n : 24;
+  }
+
   static get TRACK_TITLE_SEPARATOR(): string {
     const raw = process.env.TRACK_TITLE_SEPARATOR;
     if (!raw) return ' - ';
