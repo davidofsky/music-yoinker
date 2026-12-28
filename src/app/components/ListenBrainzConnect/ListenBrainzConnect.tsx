@@ -33,7 +33,7 @@ const ListenBrainzConnect = ({ onConnect }: { onConnect: (user: string) => void 
       subTitle="Enter your ListenBrainz username."
       extra={
         <Flex vertical align="center" gap="middle">
-          {error && <Alert type="error" showIcon message={error} />}
+          {error && <Alert type="error" showIcon title={error} />}
           <Flex gap="small">
             <Input
               placeholder="Username"
