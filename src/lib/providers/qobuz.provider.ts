@@ -11,5 +11,6 @@ export class QobuzProvider implements IProvider {
   searchArtistSingles(id: string) { return QobuzDl.searchArtistSingles(id); }
   downloadTrack(id: string) { return QobuzDl.downloadTrack(id); }
   matchTrack(query: string) { return QobuzDl.searchTrack(query, 1); }
+  matchAlbum(query: string) { return QobuzDl.searchAlbum(query, 1); }
   previewTrack(id: string) { return QobuzDl.downloadTrack(id, '5'); } // MP3 320
 }

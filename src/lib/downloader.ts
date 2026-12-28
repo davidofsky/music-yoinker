@@ -57,6 +57,38 @@ class Downloader {
     return await this.isArtistAlbumDownloaded(track.artist.name, track.album.title);
   }
 
+  // Looks for the song's own file, where IsTrackDownloaded accepts any file of the album.
+  public IsTrackFileDownloaded(track: ITrack, albumArtist?: string): boolean {
+    const stem = this.fileStem(track);
+    const album = this.sanitizeFilename(track.album.title || track.title);
+    // The folder is named after the album artist, which search results don't always carry.
+    const artists = new Set([track.albumArtist, albumArtist, track.artist.name].filter((a): a is string => !!a));
+    return [...artists].some(artist => {
+      const albumDir = path.join(Config.MUSIC_DIRECTORY, this.sanitizeFilename(artist), album);
+      if (!fs.existsSync(albumDir)) return false;
+      return fs.readdirSync(albumDir).some(file => ['.flac', '.mp4', '.mp3'].some(ext => file === `${stem}${ext}`));
+    });
+  }
+
+  private versionSuffix(track: ITrack): string {
+    const version = track.version?.toString().trim();
+    return version ? ` (${version})` : '';
+  }
+
+  // File name without extension.
+  private fileStem(track: ITrack): string {
+    const volStr = this.formatTrackNumber(track.volumeNumber);
+    const trackStr = this.formatTrackNumber(track.trackNumber);
+
+    let prefix = '';
+    if (volStr && trackStr) prefix = `${volStr}${Config.TRACK_DISC_SEPARATOR}${trackStr}`;
+    else if (trackStr) prefix = `${trackStr}`;
+    else if (volStr) prefix = `${volStr}`;
+
+    const titleJoin = prefix ? Config.TRACK_TITLE_SEPARATOR : '';
+    return `${prefix}${titleJoin}${this.sanitizeFilename(track.title)}${this.versionSuffix(track)}`;
+  }
+
   private formatTrackNumber(value?: number | string) {
     if (!value) return '';
     const s = value.toString().trim();
@@ -144,20 +176,7 @@ class Downloader {
 
       fs.writeFileSync(filePath, payload);
 
-      const version = (track.version && track.version.toString().trim() !== '') ? ` (${track.version.toString().trim()})` : '';
-      const sanitizedTitle = this.sanitizeFilename(track.title);
-      const volStr = this.formatTrackNumber(track.volumeNumber);
-      const trackStr = this.formatTrackNumber(track.trackNumber);
-
-      let prefix = '';
-      if (volStr && trackStr) prefix = `${volStr}${Config.TRACK_DISC_SEPARATOR}${trackStr}`;
-      else if (trackStr) prefix = `${trackStr}`;
-      else if (volStr) prefix = `${volStr}`;
-
-      logger.debug("Using track prefix:", prefix === '' ? '(none)' : `"${prefix}"`);
-      logger.debug("Using track title separator:", `"${Config.TRACK_TITLE_SEPARATOR}"`);
-      const titleJoin = prefix ? Config.TRACK_TITLE_SEPARATOR : '';
-      const fileName = `${prefix}${titleJoin}${sanitizedTitle}${version}${extension}`;
+      const fileName = `${this.fileStem(track)}${extension}`;
 
       const tidalAlbumResult = await tidalAlbum;
 
@@ -179,7 +198,7 @@ class Downloader {
       fs.mkdirSync(albumDir, { recursive: true });
 
       const tempFile = await PegTheFile(filePath, {
-        title: track.title + version,
+        title: track.title + this.versionSuffix(track),
         album: track.album.title || "",
         artist: track.artist.name,
         date: tidalAlbumResult.releaseDate,

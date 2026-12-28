@@ -2,8 +2,9 @@
 import { useContext, useState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import { Flex, Layout, Segmented, theme } from "antd";
+import { FaCompass, FaSpotify } from "react-icons/fa";
 import Logo from "../Logo/Logo";
-import DiscoverBanner from "../DiscoverBanner/DiscoverBanner";
+import HomeBanner from "../HomeBanner/HomeBanner";
 import SearchBar from "../SearchBar/SearchBar";
 import MediaGrid, { GRID_CONTENT_STYLE } from "../MediaGrid/MediaGrid";
 import { OpenQueueCtx, OpenAlbumCtx, LoadingCtx } from "@/app/context";
@@ -124,7 +125,11 @@ const Browser = () => {
       </Header>
 
       <Content style={GRID_CONTENT_STYLE}>
-        {!searchParams.get('q') && <DiscoverBanner />}
+        {!searchParams.get('q') && (
+          <Flex vertical align="center" gap="middle" style={{ width: '100%' }}>
+            <HomeBanner href="/discover" title="Discover" icon={FaCompass} />
+          </Flex>
+        )}
         {searchParams.get('q') && browseMode === BrowseMode.Albums && (
           <MediaGrid kind="album" items={albums} onDownloadsFinished={refreshResults} />
         )}
@@ -135,6 +140,10 @@ const Browser = () => {
           <MediaGrid kind="artist" items={artists} />
         )}
       </Content>
+      <div style={{display: 'flex', justifyContent: 'center', alignItems: 'center'}}>
+        <FaSpotify style={{margin: 10}}/>
+        <a href="/import">Import playlist</a>
+      </div>
     </Layout>
   )
 }
