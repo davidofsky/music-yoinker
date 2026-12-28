@@ -6,9 +6,11 @@ import Image from "next/image"
 import { Avatar, Button, Empty, Flex, Layout, Segmented, Spin, Typography } from "antd"
 import { FaArrowLeft, FaUser } from "react-icons/fa"
 import { LoadingCtx } from "@/app/context"
+import FollowButton from "@/app/components/FollowButton/FollowButton"
 import MediaGrid, { GRID_CONTENT_STYLE } from "@/app/components/MediaGrid/MediaGrid"
 import { IAlbum } from "@/app/interfaces/album.interface"
 import { IArtist } from "@/app/interfaces/artist.interface"
+import { MusicSource } from "@/app/interfaces/source.interface"
 
 const { Content } = Layout
 const { Title } = Typography
@@ -153,6 +155,16 @@ const Artist = ({ id, source }: { id: string; source: string | null }) => {
             <Avatar style={PORTRAIT_STYLE} size={192} icon={<FaUser />} />
           )}
           <Title style={{ color: '#fff', margin: 0, textAlign: 'center' }}>{name}</Title>
+          {name && (
+            <FollowButton
+              artist={{
+                id,
+                source: (source as MusicSource | null) ?? releases[0]?.source ?? 'tidal',
+                name,
+                picture,
+              }}
+            />
+          )}
         </Flex>
       </div>
 

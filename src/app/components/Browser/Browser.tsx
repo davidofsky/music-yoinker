@@ -5,6 +5,7 @@ import { Flex, Layout, Segmented, theme } from "antd";
 import { FaCompass, FaSpotify } from "react-icons/fa";
 import Logo from "../Logo/Logo";
 import HomeBanner from "../HomeBanner/HomeBanner";
+import FollowedReleases from "../FollowedReleases/FollowedReleases";
 import SearchBar from "../SearchBar/SearchBar";
 import MediaGrid, { GRID_CONTENT_STYLE } from "../MediaGrid/MediaGrid";
 import { OpenQueueCtx, OpenAlbumCtx, LoadingCtx } from "@/app/context";
@@ -126,8 +127,9 @@ const Browser = () => {
 
       <Content style={GRID_CONTENT_STYLE}>
         {!searchParams.get('q') && (
-          <Flex vertical align="center" gap="middle" style={{ width: '100%' }}>
+          <Flex vertical align="center" gap="large" style={{ width: '100%' }}>
             <HomeBanner href="/discover" title="Discover" icon={FaCompass} />
+            <FollowedReleases />
           </Flex>
         )}
         {searchParams.get('q') && browseMode === BrowseMode.Albums && (

@@ -30,7 +30,7 @@ class Downloader {
   private cleanedAlbumDirs: Map<string, number> = new Map();
   public GetQueue = () => { return this.queue };
 
-  private async isArtistAlbumDownloaded(artistName: string, albumTitle: string): Promise<boolean> {
+  private async isArtistAlbumDownloaded(artistName: string, albumTitle: string, minimumTracks = 1): Promise<boolean> {
     if (!artistName || !albumTitle) return false;
     try {
       const sanitizedArtist = this.sanitizeFilename(artistName);
@@ -42,7 +42,7 @@ class Downloader {
       }
 
       const files = fs.readdirSync(albumDir);
-      return files.some(file => file.endsWith('.flac') || file.endsWith('.mp4') || file.endsWith('.mp3'));
+      return files.filter(file => file.endsWith('.flac') || file.endsWith('.mp4') || file.endsWith('.mp3')).length >= minimumTracks;
     } catch (err) {
       logger.error('[isArtistAlbumDownloaded] Error checking if album is downloaded:', err);
       return false;
@@ -51,6 +51,10 @@ class Downloader {
 
   public async IsAlbumDownloaded(album: IAlbum): Promise<boolean> {
     return this.isArtistAlbumDownloaded(album.artists[0].name, album.title);
+  }
+
+  public async IsAlbumComplete(album: IAlbum): Promise<boolean> {
+    return this.isArtistAlbumDownloaded(album.artists[0].name, album.title, album.numberOfTracks || 1);
   }
 
   public async IsTrackDownloaded(track: ITrack): Promise<boolean> {
