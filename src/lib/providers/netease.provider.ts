@@ -12,5 +12,6 @@ export class NeteaseProvider implements IProvider {
   downloadTrack(id: string) { return Netease.downloadTrack(id); }
   matchTrack(query: string) { return Netease.searchTrack(query, 10); }
   matchAlbum(query: string) { return Netease.searchAlbum(query); }
+  matchArtist(query: string) { return Netease.searchArtist(query); }
   previewTrack(id: string) { return Netease.previewTrack(id); }
 }

@@ -3,11 +3,12 @@ import { useContext, useEffect, useState } from "react"
 import { useParams, useRouter, useSearchParams } from "next/navigation"
 import axios from "axios"
 import Image from "next/image"
-import { Avatar, Button, Flex, Layout, Segmented, Typography } from "antd"
+import { Avatar, Button, Empty, Flex, Layout, Segmented, Typography } from "antd"
 import { FaArrowLeft, FaUser } from "react-icons/fa"
 import { LoadingCtx } from "@/app/context"
 import MediaGrid, { GRID_CONTENT_STYLE } from "@/app/components/MediaGrid/MediaGrid"
 import { IAlbum } from "@/app/interfaces/album.interface"
+import { IArtist } from "@/app/interfaces/artist.interface"
 
 const { Content } = Layout
 const { Title } = Typography
@@ -21,42 +22,92 @@ const PORTRAIT_STYLE = {
   boxShadow: '0 0 40px rgba(0,0,0,0.6)',
 }
 
-type ReleaseType = 'albums' | 'singles'
+type Tab = 'albums' | 'singles' | 'similar'
 
-const ArtistPage = () => {
-  const params = useParams<{ id: string }>()
+const TAB_LABELS: Record<Tab, string> = { albums: 'Albums', singles: 'Singles', similar: 'Similar artists' }
+
+const Artist = ({ id, source }: { id: string; source: string | null }) => {
   const searchParams = useSearchParams()
-  const source = searchParams.get('source')
+  // In the url, so going back from a similar artist returns to that tab.
+  const tabParam = searchParams.get('tab')
+  const tab: Tab = tabParam === 'singles' || tabParam === 'similar' ? tabParam : 'albums'
   const router = useRouter()
   const [, setLoading] = useContext(LoadingCtx)!
-  const [releaseType, setReleaseType] = useState<ReleaseType>('albums')
   const [releases, setReleases] = useState<Array<IAlbum>>([])
+  const [similar, setSimilar] = useState<Array<IArtist> | null>(null)
+  const [similarFailed, setSimilarFailed] = useState(false)
   const [name, setName] = useState('')
   const [picture, setPicture] = useState('')
 
   useEffect(() => {
-    getArtistReleases(releaseType);
-  }, [params.id, source, releaseType])
-
-  const getArtistReleases = async (type: ReleaseType, silent = false) => {
-    if (!silent) setLoading(true)
-    try {
-      const result = await axios.get("/api/artist", {
-        params: { id: params.id, type, source }
-      })
-      const fetchedReleases: IAlbum[] = result.data
-      setReleases(fetchedReleases)
-      const artist = fetchedReleases
-        .flatMap(a => a.artists)
-        .find(a => String(a.id) === params.id) ?? fetchedReleases[0]?.artists[0]
-      if (artist) {
-        setName(artist.name)
-        setPicture(artist.picture)
+    let active = true
+    const load = async () => {
+      setLoading(true)
+      try {
+        if (tab === 'similar') await loadSimilar(() => active)
+        else {
+          setReleases([])
+          const fetched = await fetchReleases(tab)
+          if (active) setReleases(fetched)
+        }
+      } catch (error) {
+        console.error("Failed to load artist:", error)
+      } finally {
+        if (active) setLoading(false)
       }
+    }
+    load()
+    return () => {
+      active = false
+      setLoading(false)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab])
+
+  // Also fills in the header; returns the releases.
+  const fetchReleases = async (type: 'albums' | 'singles'): Promise<IAlbum[]> => {
+    const result = await axios.get<IAlbum[]>("/api/artist", { params: { id, type, source } })
+    const artist = findArtist(result.data)
+    if (artist) {
+      setName(artist.name)
+      setPicture(artist.picture)
+    }
+    return result.data
+  }
+
+  const findArtist = (from: IAlbum[]) =>
+    from.flatMap(a => a.artists).find(a => String(a.id) === id) ?? from[0]?.artists[0]
+
+  const loadSimilar = async (isActive: () => boolean) => {
+    if (similar) return
+    setSimilarFailed(false)
+    try {
+      // The name only comes with the releases, and some artists have no albums.
+      const artistName = name
+        || findArtist(await fetchReleases('albums'))?.name
+        || findArtist(await fetchReleases('singles'))?.name
+      const result = artistName
+        ? await axios.get<IArtist[]>("/api/artist/similar", { params: { name: artistName, source } })
+        : { data: [] }
+      if (isActive()) setSimilar(result.data)
     } catch (error) {
-      console.error("Failed to load artist:", error)
-    } finally {
-      if (!silent) setLoading(false)
+      if (isActive()) setSimilarFailed(true)
+      throw error
+    }
+  }
+
+  const changeTab = (value: Tab) => {
+    const newParams = new URLSearchParams(searchParams)
+    newParams.set('tab', value)
+    window.history.replaceState({}, '', `?${newParams}`)
+  }
+
+  const refreshReleases = async () => {
+    if (tab === 'similar') return
+    try {
+      setReleases(await fetchReleases(tab))
+    } catch (error) {
+      console.error("Failed to refresh artist:", error)
     }
   }
 
@@ -99,26 +150,31 @@ const ArtistPage = () => {
 
       <Flex vertical align="center" gap="middle" style={{ marginTop: '1em' }}>
         <Title level={3} style={{ margin: 0 }}>
-          {releaseType === 'albums' ? 'Albums' : 'Singles'}
+          {TAB_LABELS[tab]}
         </Title>
         <Segmented
-          value={releaseType}
-          onChange={(value) => setReleaseType(value as ReleaseType)}
-          options={[
-            { label: 'Albums', value: 'albums' },
-            { label: 'Singles', value: 'singles' },
-          ]}
+          value={tab}
+          onChange={changeTab}
+          options={(Object.keys(TAB_LABELS) as Tab[]).map(value => ({ label: TAB_LABELS[value], value }))}
         />
       </Flex>
       <Content style={GRID_CONTENT_STYLE}>
-        <MediaGrid
-          kind="album"
-          items={releases}
-          onDownloadsFinished={() => getArtistReleases(releaseType, true)}
-        />
+        {tab !== 'similar' && (
+          <MediaGrid kind="album" items={releases} onDownloadsFinished={refreshReleases} />
+        )}
+        {tab === 'similar' && similarFailed && <Empty description="Could not load similar artists. Try again later." />}
+        {tab === 'similar' && similar?.length === 0 && <Empty description="No similar artists found" />}
+        {tab === 'similar' && similar && similar.length > 0 && <MediaGrid kind="artist" items={similar} />}
       </Content>
     </div>
   )
+}
+
+// The key starts every artist fresh, or the previous one's name and releases would linger.
+const ArtistPage = () => {
+  const { id } = useParams<{ id: string }>()
+  const source = useSearchParams().get('source')
+  return <Artist key={`${source}-${id}`} id={id} source={source} />
 }
 
 export default ArtistPage

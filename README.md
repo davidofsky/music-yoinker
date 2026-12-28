@@ -59,6 +59,9 @@ The Discover page suggests tracks you haven't heard yet, based on what you liste
 
 Any track, on any page, can also be played in the browser without downloading it. Previews stream at 320 kbps (AAC on Tidal, MP3 on Qobuz and NetEase); downloads stay lossless.
 
+#### Similar artists
+The *Similar artists* tab on an artist's page shows up to 20 artists that people on ListenBrainz play together with that artist. Nothing needs to be configured, and no ListenBrainz account is needed. Artists that none of your sources have are left out.
+
 #### Spotify import
 The Import page downloads the songs of a Spotify playlist from your configured sources. Export the playlist to CSV with [Exportify](https://exportify.app) and drop the file on the page; no Spotify API keys are needed. Each song is taken from the album in the CSV if a source has it, and otherwise from another release. Lookups on Qobuz are spread out to stay within its rate limit, so long playlists take a while.
 

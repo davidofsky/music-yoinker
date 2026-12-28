@@ -54,6 +54,7 @@ class MusicRepository {
   get sources(): IProvider['source'][] { return this.providers.map(p => p.source); }
   matchTrack(query: string, source: IProvider['source']): Promise<ITrack[]> { return this.getProvider(source).matchTrack(query); }
   matchAlbum(query: string, source: IProvider['source']): Promise<IAlbum[]> { return this.getProvider(source).matchAlbum(query); }
+  matchArtist(query: string, source: IProvider['source']): Promise<IArtist[]> { return this.getProvider(source).matchArtist(query); }
 }
 
 declare global {

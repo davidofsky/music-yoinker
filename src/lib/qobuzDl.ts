@@ -160,9 +160,9 @@ class QobuzDl {
     }, 'QobuzSearchAlbum');
   }
 
-  public static async searchArtist(query: string): Promise<IArtist[]> {
+  public static async searchArtist(query: string, pageCount = this.SEARCH_PAGES): Promise<IArtist[]> {
     return this.retryWithSourceCycle(async (sourceUrl) => {
-      const pages = await this.searchPages(sourceUrl, query);
+      const pages = await this.searchPages(sourceUrl, query, pageCount);
       return pages.flatMap(p => p?.artists?.items || []).map(a => this.mapArtist(a));
     }, 'QobuzSearchArtist');
   }
