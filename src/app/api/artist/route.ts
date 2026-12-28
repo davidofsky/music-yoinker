@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import Downloader from '@/lib/downloader';
 import musicRepository from '@/lib/music.repository';
+import { mergeDuplicateReleases } from '@/lib/mergeReleases';
 import { getQueryParam, validateRequiredParam, addDownloadStatus, handleApiCall } from '@/lib/apiUtils';
 
 export async function GET(req: Request) {
@@ -15,7 +16,7 @@ export async function GET(req: Request) {
       const result = type === 'singles'
         ? await musicRepository.searchArtistSingles(id!, source)
         : await musicRepository.searchArtistAlbums(id!, source);
-      return addDownloadStatus(result, (album) => Downloader.IsAlbumDownloaded(album));
+      return mergeDuplicateReleases(await addDownloadStatus(result, (album) => Downloader.IsAlbumDownloaded(album)));
     },
     'Retrieve failed'
   );

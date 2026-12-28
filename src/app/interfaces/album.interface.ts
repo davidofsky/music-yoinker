@@ -17,7 +17,7 @@ export interface IAlbum extends ISimpleAlbum {
   releaseDate: string;
   copyright: string;
   type: string;
-  version: null;
+  version: string | null;
   url: string;
   explicit: boolean;
   upc: string;
