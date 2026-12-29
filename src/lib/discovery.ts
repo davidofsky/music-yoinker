@@ -45,7 +45,7 @@ const stripAccents = (s: string) => s.normalize('NFKD').replace(/[̀-ͯ]/g, '');
 // Any script counts, or Chinese and Japanese names would all become empty and equal.
 const words = (s: string) => s.replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
 export const NOISE = /\b(remaster(ed)?|radio edit|single version|album version|edit|mono|stereo|deluxe|explicit|clean|bonus track|feat\.?|ft\.?|featuring|with)\b/i;
-const VARIANT = /\b(live|remix|acoustic|instrumental|karaoke|demo|cover|sped up|slowed|reverb)\b/i;
+export const VARIANT = /\b(live|unplugged|in concert|remix|acoustic|instrumental|karaoke|demo|cover|sped up|slowed|reverb)\b/i;
 
 // "Song (Remastered) - Radio Edit" equals "song"; "Song (Live)" doesn't.
 export function normTitle(title: string): string {

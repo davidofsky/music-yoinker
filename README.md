@@ -66,7 +66,7 @@ The *Similar artists* tab on an artist's page shows up to 20 artists that people
 Press "Follow" on an artist's page and their releases of the last 30 days show up on the homepage. Followed artists are checked once a day. Turn on "Download new releases" for an artist to also add everything released from that day on to your library automatically. The list is shared by everyone who uses the same Yoinker, and is stored in `DATA_DIRECTORY`.
 
 #### Spotify import
-The Import page downloads the songs of a Spotify playlist from your configured sources. Export the playlist to CSV with [Exportify](https://exportify.app) and drop the file on the page; no Spotify API keys are needed. Each song is taken from the album in the CSV if a source has it, and otherwise from another release. Lookups on Qobuz are spread out to stay within its rate limit, so long playlists take a while.
+The Import page downloads the songs of a Spotify playlist from your configured sources. Export the playlist to CSV with [Exportify](https://exportify.app) and drop the file on the page; no Spotify API keys are needed. Songs you already have are skipped. Each song is taken from the album in the CSV if a source has it, and otherwise from another release. Lookups on Qobuz are spread out to stay within its rate limit, so long playlists take a while.
 
 With `CLEAN_EXISTING_DOWNLOADS=true`, importing one song of an album first removes that album's existing files, like any other download.
 

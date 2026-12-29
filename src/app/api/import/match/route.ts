@@ -20,10 +20,21 @@ export async function POST(req: Request) {
       isrc: String(i?.isrc ?? ''),
     }));
 
-    const results = await importer.match(songs);
-    return results.map((r, i): ImportResult => r.status === 'found'
-      ? { ...r, track: { ...r.track, isDownloaded: Downloader.IsTrackFileDownloaded(r.track, songs[i].albumArtist) } }
-      : r);
+    const results: ImportResult[] = [];
+    for (const song of songs) {
+      if (await Downloader.IsSongInLibrary(song)) {
+        results.push({ status: 'library' });
+        continue;
+      }
+      const [result] = await importer.match([song]);
+      if (result.status === 'found') {
+        const isDownloaded = Downloader.IsTrackFileDownloaded(result.track, song.albumArtist);
+        results.push({ ...result, track: { ...result.track, isDownloaded } });
+      } else {
+        results.push(result);
+      }
+    }
+    return results;
   }, 'Matching failed');
 
   return error || NextResponse.json(data);
