@@ -13,8 +13,9 @@ import musicRepository from './music.repository'
 import logger from './logger';
 import Config from './config';
 import JsonFile from './jsonFile';
+import RateLimitError from './rateLimitError';
 import Version from './version';
-import { sourceLabel } from '@/app/interfaces/source.interface';
+import { MusicSource, sourceLabel } from '@/app/interfaces/source.interface';
 import { ITrack } from '@/app/interfaces/track.interface';
 import { IAlbum } from '@/app/interfaces/album.interface';
 
@@ -27,10 +28,16 @@ class Downloader {
   private queue: ITrack[] = [];
   private queueFile = new JsonFile<ITrack>('queue.json');
   private active: Set<ITrack> = new Set();
+  private pausedUntil: Map<MusicSource, number> = new Map();
   private workers = 0;
   private primaryTurn: Promise<unknown> = Promise.resolve();
   private cleanedAlbumDirs: Map<string, number> = new Map();
-  public GetQueue = () => { return this.queue };
+  public GetQueue = (): ITrack[] => this.queue.map(track => {
+    const retryAt = this.pausedUntil.get(this.sourceOf(track));
+    return retryAt ? { ...track, retryAt } : track;
+  });
+
+  private sourceOf(track: ITrack): MusicSource { return track.source ?? 'tidal'; }
 
   private async isArtistAlbumDownloaded(artistName: string, albumTitle: string, minimumTracks = 1): Promise<boolean> {
     if (!artistName || !albumTitle) return false;
@@ -111,7 +118,7 @@ class Downloader {
 
   private queueChanged() {
     this.queueFile.write(this.queue);
-    broadcast(JSON.stringify(this.queue), Topic.queue);
+    broadcast(JSON.stringify(this.GetQueue()), Topic.queue);
   }
 
   public AddToQueue(tracks: ITrack[]) {
@@ -141,7 +148,7 @@ class Downloader {
   }
 
   private nextTrack(): ITrack | undefined {
-    return this.queue.find(track => !this.active.has(track));
+    return this.queue.find(track => !this.active.has(track) && !this.pausedUntil.has(this.sourceOf(track)));
   }
 
   private async worker() {
@@ -150,12 +157,28 @@ class Downloader {
       try {
         await this.downloadTrack(track);
       } catch (err) {
+        if (err instanceof RateLimitError) {
+          this.active.delete(track);
+          continue;
+        }
         logger.error(`Error downloading track ${track.title}:`, err);
       }
       this.active.delete(track);
       this.queue.splice(this.queue.indexOf(track), 1);
       this.queueChanged();
     }
+  }
+
+  private pause(source: MusicSource, until: number) {
+    if (this.pausedUntil.has(source)) return;
+    logger.warn(`[Downloader] ${sourceLabel(source)} is rate limited, continuing at ${new Date(until).toLocaleTimeString()}`);
+    this.pausedUntil.set(source, until);
+    this.queueChanged();
+    setTimeout(() => {
+      this.pausedUntil.delete(source);
+      this.queueChanged();
+      this.download();
+    }, Math.max(0, until - Date.now()) + 1000);
   }
 
   // Runs fn once every earlier call has settled, so the regular sources see one download at a time.
@@ -273,9 +296,19 @@ class Downloader {
 
   private async fetchTrack(track: ITrack): Promise<{ payload: Buffer; extension: string }> {
     try {
-      return await this.onPrimary(async () =>
-        this.fetchSource(await musicRepository.downloadTrack(track.id.toString(), track.source)));
+      return await this.onPrimary(async () => {
+        const pausedUntil = this.pausedUntil.get(this.sourceOf(track));
+        if (pausedUntil) throw new RateLimitError('Source is paused', pausedUntil);
+        try {
+          return await this.fetchSource(await musicRepository.downloadTrack(track.id.toString(), track.source));
+        } catch (e) {
+          if (e instanceof RateLimitError) this.pause(this.sourceOf(track), e.retryAt);
+          throw e;
+        }
+      });
     } catch (e) {
+      // Don't use lucida here, it could return a different version of the track
+      if (e instanceof RateLimitError) throw e;
       // Try lucida api as a last resort (cause amazon search is a bit unreliable).
       // A source can hand out a url that then fails to fetch, so this covers the fetch too.
       if (!Config.LUCIDA_API_URL) throw e;

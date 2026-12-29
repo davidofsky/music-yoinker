@@ -7,11 +7,11 @@ const { Text } = Typography;
 interface QueuedGroupProps {
   title?: string;
   tracks: ITrack[];
-  getGlobalTrackIndex: (trackIndexInGroup: number) => number;
+  currentTrack?: ITrack;
   onRemoveTrack: (trackId: number) => void;
 }
 
-export function QueuedGroup({ title, tracks, getGlobalTrackIndex, onRemoveTrack }: QueuedGroupProps) {
+export function QueuedGroup({ title, tracks, currentTrack, onRemoveTrack }: QueuedGroupProps) {
   return (
     <Card
       size="small"
@@ -19,11 +19,11 @@ export function QueuedGroup({ title, tracks, getGlobalTrackIndex, onRemoveTrack 
       extra={<Text type="secondary">{tracks.length} tracks</Text>}
     >
       <Flex vertical gap="small">
-        {tracks.map((track, trackIndex) => (
+        {tracks.map(track => (
           <QueueItemRow
             key={track.id}
             track={track}
-            isDownloading={getGlobalTrackIndex(trackIndex) === 0}
+            isDownloading={track === currentTrack}
             onRemove={onRemoveTrack}
           />
         ))}
