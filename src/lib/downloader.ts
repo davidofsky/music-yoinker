@@ -349,7 +349,7 @@ class Downloader {
         const pausedUntil = this.pausedUntil.get(this.sourceOf(track));
         if (pausedUntil) throw new RateLimitError('Source is paused', pausedUntil);
         try {
-          return await this.fetchSource(await musicRepository.downloadTrack(track.id.toString(), track.source));
+          return await this.fetchSource(await musicRepository.downloadTrack(track.id.toString(), track.source), sourceLabel(track.source));
         } catch (e) {
           if (e instanceof RateLimitError) this.pause(this.sourceOf(track), e.retryAt);
           throw e;
@@ -367,10 +367,10 @@ class Downloader {
     const url = await new Lucida().getDownloadUrl(track.artist.name, track.title);
     // No extension: Lucida serves whatever the upstream store has, so the content-type decides.
     // Lucida sends nothing until it has prepared the track, which alone can take minutes.
-    return this.fetchSource({ type: 'direct', url, timeoutMs: 10 * 60 * 1000 });
+    return this.fetchSource({ type: 'direct', url, timeoutMs: 10 * 60 * 1000 }, 'Lucida');
   }
 
-  private async fetchSource(downloadSource: DownloadTrackSource): Promise<{ payload: Buffer; extension: string }> {
+  private async fetchSource(downloadSource: DownloadTrackSource, sourceName: string): Promise<{ payload: Buffer; extension: string }> {
     const urls = downloadSource.type === 'dash' ? [downloadSource.initUrl, ...downloadSource.segmentUrls] : [downloadSource.url];
     const defaultExtension = downloadSource.extension ?? '.flac';
     const fetchHeaders = downloadSource.fetchHeaders ?? {};
@@ -380,9 +380,18 @@ class Downloader {
     logger.info(`[Downloader] Fetching URLs: ${urls.length} total`);
     logger.debug(`[Downloader] Fetching URLs: ${urls.join(', ')}`);
 
-    const { payload, contentType } = await this.fetchPayload(urls, fetchHeaders, timeoutMs);
+    const { payload, contentType } = await this.fetchPayload(urls, fetchHeaders, timeoutMs).catch(err => {
+      throw new Error(this.fileServerError(err, sourceName));
+    });
     const extension = downloadSource.extension ?? this.resolveExtensionFromContentType(contentType, defaultExtension);
     return { payload, extension };
+  }
+
+  private fileServerError(err: unknown, sourceName: string): string {
+    const status = err instanceof AxiosError ? err.response?.status : undefined;
+    if (!status) return `Could not download from ${sourceName}'s file server: ${(err as Error).message}`;
+    if (status >= 500) return `${sourceName}'s file server is down (${status})`;
+    return `${sourceName}'s file server refused the download (${status})`;
   }
 
   private async fetchPayload(urls: string[], fetchHeaders: Record<string, string>, timeoutMs = 60000): Promise<{ payload: Buffer; contentType?: string }> {
