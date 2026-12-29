@@ -12,10 +12,14 @@ import { DownloadTrackSource } from './hifi'
 import musicRepository from './music.repository'
 import logger from './logger';
 import Config from './config';
+import JsonFile from './jsonFile';
+import RateLimitError from './rateLimitError';
 import Version from './version';
-import { sourceLabel } from '@/app/interfaces/source.interface';
+import wanted from './wanted';
+import { MusicSource, sourceLabel } from '@/app/interfaces/source.interface';
 import { ITrack } from '@/app/interfaces/track.interface';
 import { IAlbum } from '@/app/interfaces/album.interface';
+import { IWantedTrack } from '@/app/interfaces/wanted.interface';
 import { ImportSong } from '@/app/interfaces/import.interface';
 import { normArtist, normTitle, VARIANT } from './discovery';
 import { addMetadata } from './scripts/media-commands';
@@ -29,12 +33,20 @@ class Downloader {
   // Lucida spends most of each track preparing it, so a few run at once. The regular sources
   // still go one at a time (see onPrimary); only the Lucida fallback overlaps.
   private static readonly LUCIDA_CONCURRENCY = 3;
+  private static readonly WANTED_CHECK_MS = 5 * 60 * 1000;
   private queue: ITrack[] = [];
+  private queueFile = new JsonFile<ITrack>('queue.json');
   private active: Set<ITrack> = new Set();
+  private pausedUntil: Map<MusicSource, number> = new Map();
   private workers = 0;
   private primaryTurn: Promise<unknown> = Promise.resolve();
   private cleanedAlbumDirs: Map<string, number> = new Map();
-  public GetQueue = () => { return this.queue };
+  public GetQueue = (): ITrack[] => this.queue.map(track => {
+    const retryAt = this.pausedUntil.get(this.sourceOf(track));
+    return retryAt ? { ...track, retryAt } : track;
+  });
+
+  private sourceOf(track: ITrack): MusicSource { return track.source ?? 'tidal'; }
 
   private async isArtistAlbumDownloaded(artistName: string, albumTitle: string, minimumTracks = 1): Promise<boolean> {
     if (!artistName || !albumTitle) return false;
@@ -167,9 +179,59 @@ class Downloader {
     return s.padStart(Config.TRACK_PAD_LENGTH, '0');
   }
 
+  public start() {
+    setInterval(() => this.probeWanted(), Downloader.WANTED_CHECK_MS);
+    const saved = this.queueFile.read();
+    if (saved.length === 0) return;
+    logger.info(`[Downloader] Resuming ${saved.length} queued tracks`);
+    this.AddToQueue(saved);
+  }
+
+  private isQueued(track: ITrack): boolean {
+    return this.queue.some(q => wanted.key(q) === wanted.key(track));
+  }
+
+  public GetWanted = (): IWantedTrack[] => {
+    return wanted.list().filter(item => !this.isQueued(item.track));
+  }
+
+  // Only try one track per source, because the source could still be down
+  private probeWanted() {
+    const probes = new Map<MusicSource, IWantedTrack>();
+    for (const item of wanted.due()) {
+      const source = this.sourceOf(item.track);
+      const isBusy = this.queue.some(q => this.sourceOf(q) === source);
+      if (isBusy || probes.has(source)) continue;
+      probes.set(source, item);
+    }
+    this.queueWanted([...probes.values()]);
+  }
+
+  public RetryWanted() {
+    this.queueWanted(wanted.list());
+  }
+
+  private queueWanted(items: IWantedTrack[]) {
+    const tracks: ITrack[] = [];
+    for (const { track } of items) {
+      if (this.isQueued(track)) continue;
+      if (this.IsTrackFileDownloaded(track)) {
+        wanted.remove(wanted.key(track));
+        continue;
+      }
+      tracks.push({ ...track, keepExisting: true });
+    }
+    if (tracks.length > 0) this.AddToQueue(tracks);
+  }
+
+  private queueChanged() {
+    this.queueFile.write(this.queue);
+    broadcast(JSON.stringify(this.GetQueue()), Topic.queue);
+  }
+
   public AddToQueue(tracks: ITrack[]) {
     this.queue.push(...tracks);
-    broadcast(JSON.stringify(this.queue), Topic.queue);
+    this.queueChanged();
     this.download();
   }
 
@@ -179,8 +241,9 @@ class Downloader {
     const index = this.queue.findIndex(q => q.id.toString() === trackId.toString());
     if (index === -1) return `Queue does not contain track with id: ${trackId}.`;
     if (this.active.has(this.queue[index])) return `Track with id ${trackId} is currently being processed.`;
-    this.queue.splice(index, 1);
-    broadcast(JSON.stringify(this.queue), Topic.queue);
+    const [removed] = this.queue.splice(index, 1);
+    wanted.remove(wanted.key(removed));
+    this.queueChanged();
     return null
   }
 
@@ -194,21 +257,44 @@ class Downloader {
   }
 
   private nextTrack(): ITrack | undefined {
-    return this.queue.find(track => !this.active.has(track));
+    return this.queue.find(track => !this.active.has(track) && !this.pausedUntil.has(this.sourceOf(track)));
   }
 
   private async worker() {
     for (let track = this.nextTrack(); track; track = this.nextTrack()) {
       this.active.add(track);
+      let sourceWorksAgain = false;
       try {
         await this.downloadTrack(track);
+        sourceWorksAgain = wanted.remove(wanted.key(track));
       } catch (err) {
+        if (err instanceof RateLimitError) {
+          this.active.delete(track);
+          continue;
+        }
         logger.error(`Error downloading track ${track.title}:`, err);
+        wanted.add(track, (err as Error)?.message ?? String(err));
       }
       this.active.delete(track);
       this.queue.splice(this.queue.indexOf(track), 1);
-      broadcast(JSON.stringify(this.queue), Topic.queue);
+      this.queueChanged();
+      if (sourceWorksAgain) {
+        const source = this.sourceOf(track);
+        this.queueWanted(wanted.due().filter(item => this.sourceOf(item.track) === source));
+      }
     }
+  }
+
+  private pause(source: MusicSource, until: number) {
+    if (this.pausedUntil.has(source)) return;
+    logger.warn(`[Downloader] ${sourceLabel(source)} is rate limited, continuing at ${new Date(until).toLocaleTimeString()}`);
+    this.pausedUntil.set(source, until);
+    this.queueChanged();
+    setTimeout(() => {
+      this.pausedUntil.delete(source);
+      this.queueChanged();
+      this.download();
+    }, Math.max(0, until - Date.now()) + 1000);
   }
 
   // Runs fn once every earlier call has settled, so the regular sources see one download at a time.
@@ -262,8 +348,9 @@ class Downloader {
        * Keep a timestamped cache so we only re-clean if the last clean
        * was older than `CLEAN_EXISTING_DOWNLOADS_TTL_MS` (default 1 hour).
        */
-      if (Config.CLEAN_EXISTING_DOWNLOADS) {
+      if (Config.CLEAN_EXISTING_DOWNLOADS && !track.keepExisting) {
         this.removeExistingAlbum(albumDir);
+        this.keepExistingFor(track);
       }
 
       fs.mkdirSync(albumDir, { recursive: true });
@@ -325,9 +412,19 @@ class Downloader {
 
   private async fetchTrack(track: ITrack): Promise<{ payload: Buffer; extension: string }> {
     try {
-      return await this.onPrimary(async () =>
-        this.fetchSource(await musicRepository.downloadTrack(track.id.toString(), track.source)));
+      return await this.onPrimary(async () => {
+        const pausedUntil = this.pausedUntil.get(this.sourceOf(track));
+        if (pausedUntil) throw new RateLimitError('Source is paused', pausedUntil);
+        try {
+          return await this.fetchSource(await musicRepository.downloadTrack(track.id.toString(), track.source), sourceLabel(track.source));
+        } catch (e) {
+          if (e instanceof RateLimitError) this.pause(this.sourceOf(track), e.retryAt);
+          throw e;
+        }
+      });
     } catch (e) {
+      // Don't use lucida here, it could return a different version of the track
+      if (e instanceof RateLimitError) throw e;
       // Try lucida api as a last resort (cause amazon search is a bit unreliable).
       // A source can hand out a url that then fails to fetch, so this covers the fetch too.
       if (!Config.LUCIDA_API_URL) throw e;
@@ -337,10 +434,10 @@ class Downloader {
     const url = await new Lucida().getDownloadUrl(track.artist.name, track.title);
     // No extension: Lucida serves whatever the upstream store has, so the content-type decides.
     // Lucida sends nothing until it has prepared the track, which alone can take minutes.
-    return this.fetchSource({ type: 'direct', url, timeoutMs: 10 * 60 * 1000 });
+    return this.fetchSource({ type: 'direct', url, timeoutMs: 10 * 60 * 1000 }, 'Lucida');
   }
 
-  private async fetchSource(downloadSource: DownloadTrackSource): Promise<{ payload: Buffer; extension: string }> {
+  private async fetchSource(downloadSource: DownloadTrackSource, sourceName: string): Promise<{ payload: Buffer; extension: string }> {
     const urls = downloadSource.type === 'dash' ? [downloadSource.initUrl, ...downloadSource.segmentUrls] : [downloadSource.url];
     const defaultExtension = downloadSource.extension ?? '.flac';
     const fetchHeaders = downloadSource.fetchHeaders ?? {};
@@ -350,9 +447,18 @@ class Downloader {
     logger.info(`[Downloader] Fetching URLs: ${urls.length} total`);
     logger.debug(`[Downloader] Fetching URLs: ${urls.join(', ')}`);
 
-    const { payload, contentType } = await this.fetchPayload(urls, fetchHeaders, timeoutMs);
+    const { payload, contentType } = await this.fetchPayload(urls, fetchHeaders, timeoutMs).catch(err => {
+      throw new Error(this.fileServerError(err, sourceName));
+    });
     const extension = downloadSource.extension ?? this.resolveExtensionFromContentType(contentType, defaultExtension);
     return { payload, extension };
+  }
+
+  private fileServerError(err: unknown, sourceName: string): string {
+    const status = err instanceof AxiosError ? err.response?.status : undefined;
+    if (!status) return `Could not download from ${sourceName}'s file server: ${(err as Error).message}`;
+    if (status >= 500) return `${sourceName}'s file server is down (${status})`;
+    return `${sourceName}'s file server refused the download (${status})`;
   }
 
   private async fetchPayload(urls: string[], fetchHeaders: Record<string, string>, timeoutMs = 60000): Promise<{ payload: Buffer; contentType?: string }> {
@@ -369,6 +475,16 @@ class Downloader {
     }
 
     return { payload: Buffer.concat(buffers), contentType };
+  }
+
+  // Prevents the rest of the album from deleting these files again after a restart
+  private keepExistingFor(track: ITrack) {
+    for (const queued of this.queue) {
+      if (queued.source === track.source && queued.album?.id === track.album.id) {
+        queued.keepExisting = true;
+      }
+    }
+    this.queueFile.write(this.queue);
   }
 
   private removeExistingAlbum(albumDir: string) {

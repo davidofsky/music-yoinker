@@ -8,7 +8,9 @@ It is intended to be used alongside self-hosted music servers such as **Navidrom
 
 - Audio downloads are handled via **hifi-api**
 - Some metadata (e.g. album artist) is retrieved directly from **TIDAL**
-- Downloads are processed through a queue
+- Downloads are processed through a queue, which continues after a restart
+- Downloads wait when Qobuz is rate limited
+- Failed downloads are put on a wanted list and retried later
 - **ffmpeg** is used to embed metadata and cover art into the final FLAC files
 - The UI is designed to be **mobile-friendly** and straightforward
 - Genres are sadly not available through the **hifi-api**, so these are retrieved from [MusicBrainz](https://musicbrainz.org)..

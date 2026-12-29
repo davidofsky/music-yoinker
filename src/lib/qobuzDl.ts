@@ -1,5 +1,6 @@
 import axios from 'axios';
 import Config from './config';
+import RateLimitError from './rateLimitError';
 import { ITrack } from '@/app/interfaces/track.interface';
 import { IAlbum } from '@/app/interfaces/album.interface';
 import { IArtist } from '@/app/interfaces/artist.interface';
@@ -99,9 +100,14 @@ class QobuzDl {
     if (sources.length === 0) throw new Error(`[${operationName}] No Qobuz-DL sources configured`);
     const totalAttempts = sources.length * Config.DOWNLOAD_MAX_RETRIES;
     let lastError: unknown = null;
+    const limited = new Map<string, RateLimitError>();
 
-    for (let attempt = 0; attempt < totalAttempts; attempt++) {
+    for (let attempt = 0; attempt < totalAttempts && limited.size < sources.length; attempt++) {
       const currentSource = sources[this.qobuzSource % sources.length];
+      if (limited.has(currentSource)) {
+        this.qobuzSource = (this.qobuzSource + 1) % sources.length;
+        continue;
+      }
       try {
         logger.info(`[${operationName}] Attempt ${attempt + 1}/${totalAttempts} using source: ${currentSource}`);
         return await operation(currentSource);
@@ -111,10 +117,17 @@ class QobuzDl {
         const reason = axiosBody ? JSON.stringify(axiosBody) : (error as Error)?.message;
         logger.error(`[${operationName}] Failed with source ${currentSource}: ${reason}`);
         this.qobuzSource = (this.qobuzSource + 1) % sources.length;
-        if (attempt < totalAttempts - 1 && !(error instanceof SearchLimitError)) {
+        if (error instanceof RateLimitError) {
+          limited.set(currentSource, error);
+        } else if (attempt < totalAttempts - 1 && !(error instanceof SearchLimitError)) {
           await this.sleep(this.retryDelayInMs);
         }
       }
+    }
+    if (limited.size > 0) {
+      const errors = [...limited.values()];
+      errors.sort((a, b) => a.retryAt - b.retryAt);
+      throw errors[0];
     }
     throw new Error(`[${operationName}] All ${totalAttempts} attempts failed. Last error: ${(lastError as Error)?.message ?? String(lastError)}`);
   }
@@ -288,6 +301,9 @@ class QobuzDl {
       } catch (e) {
         // Drop a rejected token so the next attempt logs in again.
         if (axios.isAxiosError(e) && e.response?.status === 401) this.sessions.delete(sourceUrl);
+        if (axios.isAxiosError(e) && e.response?.status === 429) {
+          throw RateLimitError.fromHeader(`[QobuzDownloadTrack] Rate limited by ${sourceUrl}`, e.response.headers['retry-after']);
+        }
         throw e;
       }
     }, 'QobuzDownloadTrack');
