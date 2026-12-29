@@ -64,8 +64,8 @@ const Browser = () => {
     }
   }, [browseMode]);
 
-  const performSearch = async (query: string, mode: BrowseMode, silent = false) => {
-    if (!silent) setLoading(true);
+  const performSearch = async (query: string, mode: BrowseMode) => {
+    setLoading(true);
     const stateSetterConfig = {
       [BrowseMode.Albums]: { endpoint: "/api/albums", setter: setAlbums },
       [BrowseMode.Tracks]: { endpoint: "/api/tracks", setter: setTracks },
@@ -79,12 +79,7 @@ const Browser = () => {
     } catch (error) {
       console.error("Search failed:", error);
     }
-    if (!silent) setLoading(false);
-  }
-
-  const refreshResults = () => {
-    const query = searchParams.get('q');
-    if (query) performSearch(query, browseMode, true);
+    setLoading(false);
   }
 
   return (
@@ -133,10 +128,10 @@ const Browser = () => {
           </Flex>
         )}
         {searchParams.get('q') && browseMode === BrowseMode.Albums && (
-          <MediaGrid kind="album" items={albums} onDownloadsFinished={refreshResults} />
+          <MediaGrid kind="album" items={albums} />
         )}
         {searchParams.get('q') && browseMode === BrowseMode.Tracks && (
-          <MediaGrid kind="track" items={tracks} onDownloadsFinished={refreshResults} />
+          <MediaGrid kind="track" items={tracks} />
         )}
         {searchParams.get('q') && browseMode === BrowseMode.Artists && (
           <MediaGrid kind="artist" items={artists} />

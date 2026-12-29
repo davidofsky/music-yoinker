@@ -23,8 +23,6 @@ const DiscoverTracks = ({ total, shown, matching, hasMore, onLoadMore }: Props) 
         kind="track"
         items={shown.map(s => s.track)}
         subtitles={shown.map(s => `Because you listen to ${s.suggestion.because}`)}
-        // Downloaded suggestions are already left out.
-        onDownloadsFinished={() => {}}
       />
     )}
     {(hasMore || matching) && (

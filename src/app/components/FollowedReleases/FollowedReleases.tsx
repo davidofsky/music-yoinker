@@ -32,7 +32,7 @@ const FollowedReleases = () => {
         <Link href="/following">Following {artists.length} {artists.length === 1 ? 'artist' : 'artists'}</Link>
       </Flex>
       {releases.length > 0
-        ? <MediaGrid kind="album" items={releases} onDownloadsFinished={loadReleases} />
+        ? <MediaGrid kind="album" items={releases} />
         : <Text type="secondary">Nothing new in the last 30 days</Text>}
     </Flex>
   )
