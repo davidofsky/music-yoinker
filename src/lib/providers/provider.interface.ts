@@ -17,6 +17,8 @@ export interface IProvider {
   matchTrack(query: string): Promise<ITrack[]>;
   // The same for artist + album.
   matchAlbum(query: string): Promise<IAlbum[]>;
+  // The same for an artist name.
+  matchArtist(query: string): Promise<IArtist[]>;
   // Lossy stream for in-browser playback.
   previewTrack(id: string): Promise<DownloadTrackSource>;
 }
