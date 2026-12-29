@@ -20,6 +20,12 @@ import { MusicSource, sourceLabel } from '@/app/interfaces/source.interface';
 import { ITrack } from '@/app/interfaces/track.interface';
 import { IAlbum } from '@/app/interfaces/album.interface';
 import { IWantedTrack } from '@/app/interfaces/wanted.interface';
+import { ImportSong } from '@/app/interfaces/import.interface';
+import { normArtist, normTitle, VARIANT } from './discovery';
+import { addMetadata } from './scripts/media-commands';
+
+const COMPILATION = /^(various artists|original (motion picture )?soundtrack)$/i;
+const AUDIO_EXTENSIONS = ['.flac', '.mp4', '.m4a', '.mp3', '.opus'];
 
 type AlbumInfo = { albumArtist: string; releaseDate: string; genres: string[]; copyright?: string };
 
@@ -84,6 +90,67 @@ class Downloader {
       if (!fs.existsSync(albumDir)) return false;
       return fs.readdirSync(albumDir).some(file => ['.flac', '.mp4', '.mp3'].some(ext => file === `${stem}${ext}`));
     });
+  }
+
+  public async IsSongInLibrary(song: ImportSong): Promise<boolean> {
+    const artists = song.artists.map(normArtist);
+
+    for (const folder of this.subfolders(Config.MUSIC_DIRECTORY)) {
+      const isCompilation = COMPILATION.test(folder);
+      if (!isCompilation && !artists.includes(normArtist(folder))) continue;
+
+      const artistDir = path.join(Config.MUSIC_DIRECTORY, folder);
+      for (const album of this.subfolders(artistDir)) {
+        // Live albums often don't say "live" in the song titles.
+        const sameAlbum = normTitle(album) === normTitle(song.album);
+        const sameKind = VARIANT.test(album) === VARIANT.test(song.album);
+        if (!sameAlbum && !sameKind) continue;
+
+        const albumDir = path.join(artistDir, album);
+        for (const file of fs.readdirSync(albumDir)) {
+          if (!this.isSameSong(file, song.title)) continue;
+          if (!isCompilation) return true;
+          if (await this.isFileByArtist(path.join(albumDir, file), artists)) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private isSameSong(file: string, title: string): boolean {
+    const { name, ext } = path.parse(file);
+    if (!AUDIO_EXTENSIONS.includes(ext)) return false;
+
+    const fileTitle = this.removeTrackNumber(name);
+    if (VARIANT.test(fileTitle) !== VARIANT.test(title)) return false;
+    return normTitle(fileTitle) === normTitle(title);
+  }
+
+  private async isFileByArtist(filePath: string, artists: string[]): Promise<boolean> {
+    try {
+      const metadata = await addMetadata(filePath);
+      const artist = metadata.artist || '';
+      const names = [artist, ...artist.split(/[,;&]/)];
+      return names.some(name => artists.includes(normArtist(name.trim())));
+    } catch (err) {
+      logger.error(`Error reading artist of ${filePath}:`, err);
+      return false;
+    }
+  }
+
+  private subfolders(dir: string): string[] {
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    return entries.filter(entry => entry.isDirectory()).map(entry => entry.name);
+  }
+
+  private removeTrackNumber(name: string): string {
+    const separator = Config.TRACK_TITLE_SEPARATOR;
+    const end = name.indexOf(separator);
+    if (end === -1) return name;
+
+    const trackNumber = name.slice(0, end).replace(Config.TRACK_DISC_SEPARATOR, '');
+    if (!/^\d+$/.test(trackNumber)) return name;
+    return name.slice(end + separator.length);
   }
 
   private versionSuffix(track: ITrack): string {

@@ -17,5 +17,6 @@ export type FoundSong = { status: 'found'; track: ITrack; sameAlbum: boolean };
 // I was a bit confused by this, but this way is better, because typescript understands that status:'found' equals that track exists.
 export type ImportResult =
   | FoundSong
+  | { status: 'library' }
   | { status: 'missing' }
   | { status: 'failed' };
