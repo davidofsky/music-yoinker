@@ -28,7 +28,7 @@ export const PegTheFile = async (
     const extension:string = filePath.split(".").pop()||".flac";
     logger.debug(`Retrieved extension,  ${extension}`)
     tempFile = path.join(tmpdir(), `track-${randomUUID()}.${extension}`);
-    logger.info(filePath, metadata, tempFile)
+    logger.info({ metadata, tempFile }, filePath)
 
     await copyAudioWithMetadata({
       inputPath: filePath,
@@ -49,7 +49,7 @@ export const PegTheFile = async (
           fs.rmSync(file)
         }
       } catch (err) {
-        logger.error(`Failed to clean up ${file}:`, err);
+        logger.error({ err }, `Failed to clean up ${file}`);
       }
     }
   }

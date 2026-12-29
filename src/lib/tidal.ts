@@ -41,7 +41,7 @@ export default class Tidal {
       const decoded = JSON.parse(atob(payload));
       this.tokenExpiry = (decoded.exp * 1000); // <-- x 1000 to convert to MS
     } catch (e) {
-      logger.error("Failed to get expiration date of tidal JWT token: ", e)
+      logger.error({ err: e }, "Failed to get expiration date of tidal JWT token")
       this.tokenExpiry = Date.now();
     }
 
@@ -103,7 +103,7 @@ export default class Tidal {
         return this.getAlbum(albumId, false);
       }
 
-      logger.error(`Error fetching album from Tidal with ID ${albumId}:`, e);
+      logger.error({ err: e }, `Error fetching album from Tidal with ID ${albumId}`);
       throw e;
     }
   }

@@ -62,7 +62,7 @@ class Downloader {
       const files = fs.readdirSync(albumDir);
       return files.filter(file => file.endsWith('.flac') || file.endsWith('.mp4') || file.endsWith('.mp3')).length >= minimumTracks;
     } catch (err) {
-      logger.error('[isArtistAlbumDownloaded] Error checking if album is downloaded:', err);
+      logger.error({ err }, '[isArtistAlbumDownloaded] Error checking if album is downloaded');
       return false;
     }
   }
@@ -133,7 +133,7 @@ class Downloader {
       const names = [artist, ...artist.split(/[,;&]/)];
       return names.some(name => artists.includes(normArtist(name.trim())));
     } catch (err) {
-      logger.error(`Error reading artist of ${filePath}:`, err);
+      logger.error({ err }, `Error reading artist of ${filePath}`);
       return false;
     }
   }
@@ -237,7 +237,7 @@ class Downloader {
 
   // Returns error message if exists
   public RemoveFromQueue(trackId: string): string | null {
-    logger.info("removing track with id ", trackId)
+    logger.info(`Removing track with id ${trackId}`)
     const index = this.queue.findIndex(q => q.id.toString() === trackId.toString());
     if (index === -1) return `Queue does not contain track with id: ${trackId}.`;
     if (this.active.has(this.queue[index])) return `Track with id ${trackId} is currently being processed.`;
@@ -251,7 +251,7 @@ class Downloader {
     while (this.workers < Downloader.LUCIDA_CONCURRENCY && this.nextTrack()) {
       this.workers++;
       this.worker()
-        .catch(err => logger.error("Queue processing error:", err))
+        .catch(err => logger.error({ err }, "Queue processing error"))
         .finally(() => this.workers--);
     }
   }
@@ -272,7 +272,7 @@ class Downloader {
           this.active.delete(track);
           continue;
         }
-        logger.error(`Error downloading track ${track.title}:`, err);
+        logger.error({ err }, `Error downloading track ${track.title}`);
         wanted.add(track, (err as Error)?.message ?? String(err));
       }
       this.active.delete(track);
@@ -322,7 +322,7 @@ class Downloader {
       const tidalAlbum: Promise<AlbumInfo> = track.source === 'qobuz' || track.source === 'netease'
         ? this.albumFromTrack(track)
         : Tidal.getAlbum(track.album.id.toString()).catch(err => {
-          logger.error(`[Downloader] Failed to fetch Tidal album metadata for genre tagging, continuing without genres:`, err);
+          logger.error({ err }, `[Downloader] Failed to fetch Tidal album metadata for genre tagging, continuing without genres`);
           return { albumArtist: track.artist.name, releaseDate: track.releaseDate || '', genres: [] as string[] };
         });
 
@@ -502,7 +502,7 @@ class Downloader {
           }
         }
       } catch (err) {
-        logger.error(`Failed to clean album directory ${albumDir}:`, err);
+        logger.error({ err }, `Failed to clean album directory ${albumDir}`);
       }
       this.cleanedAlbumDirs.set(albumDir, now);
     }

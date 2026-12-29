@@ -33,7 +33,7 @@ class Hifi {
         return await operation(currentSource);
       } catch (error) {
         lastError = error;
-        logger.error(`[${operationName}] Failed with source ${currentSource}:`, error);
+        logger.error({ err: error }, `[${operationName}] Failed with source ${currentSource}`);
 
         // Move to next source
         this.hifiSource = (this.hifiSource + 1) % sources.length;

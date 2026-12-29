@@ -1,115 +1,62 @@
-import * as winston from "winston";
-import config from "./config";
 import path from 'path';
-import { broadcast, Topic } from "./broadcast";
+import pino from 'pino';
+import pretty from 'pino-pretty';
+import { createStream } from 'rotating-file-stream';
+import config from './config';
+import { broadcast, Topic } from './broadcast';
 
 export interface Log {
-    level: string;
-    message: string;
-    timestamp: string;
+  level: string;
+  message: string;
+  timestamp: string;
+  err?: { message: string };
 }
 
-export const LogDirectory= path.join(config.DATA_DIRECTORY, 'logs');
+export const LogDirectory = path.join(config.DATA_DIRECTORY, 'logs');
 
-const { combine, timestamp, colorize, printf, json } = winston.format;
+// Pino crashes on a level it doesn't know, and other names (silly, verbose, http) used to be valid.
+const level = config.LOG_LEVEL === 'silly' ? 'trace'
+  : config.LOG_LEVEL in pino.levels.values ? config.LOG_LEVEL
+  : 'info';
 
-const safeStringify = (value: unknown): string => {
-  const seen = new WeakSet<object>();
-  return JSON.stringify(value, (_key, currentValue) => {
-    if (currentValue instanceof Error) {
-      return {
-        name: currentValue.name,
-        message: currentValue.message,
-        stack: currentValue.stack,
-      };
-    }
-
-    if (typeof currentValue === 'object' && currentValue !== null) {
-      if (seen.has(currentValue)) {
-        return '[Circular]';
-      }
-      seen.add(currentValue);
-    }
-
-    return currentValue;
-  });
+// Only these fields: an axios error also holds the request, with its passwords and tokens.
+const serializeError = (err: unknown): object => {
+  if (!(err instanceof Error)) return { message: String(err) };
+  const { code, response } = err as { code?: string; response?: { status?: number } };
+  return { type: err.name, message: err.message, code, status: response?.status, stack: err.stack };
 };
 
-// Human-readable format
-const humanFormat = printf(({ timestamp, level, message, ...meta }) => {
-  const metaString = Object.keys(meta).length ? ` ${safeStringify(meta)}` : "";
-  return `${timestamp} [${level}]: ${message}${metaString}`;
+const logFile = (name: string) => createStream(name, { path: LogDirectory, size: '1M', maxFiles: 1 })
+  .on('error', (err: Error) => console.error(`Could not write ${name}:`, err.message));
+
+const readable = (options: pretty.PrettyOptions) => pretty({
+  messageKey: 'message',
+  timestampKey: 'timestamp',
+  translateTime: 'SYS:yyyy-mm-dd HH:MM:ss',
+  ...options,
 });
 
-// Console format
-const consoleFormat = combine(
-  colorize(),
-  timestamp({ format: "YYYY-MM-DD HH:mm:ss" }),
-  humanFormat
+const logger = pino(
+  {
+    level,
+    base: null,
+    messageKey: 'message',
+    timestamp: () => `,"timestamp":"${new Date().toISOString()}"`,
+    formatters: { level: label => ({ level: label }) },
+    serializers: { err: serializeError },
+  },
+  pino.multistream([
+    { level: 'trace', stream: readable({ colorize: true, sync: true }) },
+    { level: 'trace', stream: logFile('combined.ndjson') },
+    { level: 'trace', stream: readable({ colorize: false, destination: logFile('combined.log') }) },
+    { level: 'error', stream: readable({ colorize: false, destination: logFile('error.log') }) },
+    // For anyone watching the Logs page.
+    { level: 'trace', stream: { write: (line: string) => { broadcast(line.trim(), Topic.log); } } },
+  ])
 );
-
-// JSON format for combined.json
-const jsonFormat = combine(
-  timestamp(),
-  json()
-);
-
-// Human-readable file format with timestamp
-const humanFileFormat = combine(
-  timestamp({ format: "YYYY-MM-DD HH:mm:ss" }),
-  humanFormat
-);
-
-const logger = winston.createLogger({
-  level: config.LOG_LEVEL,
-  transports: [
-    // Console output (human-readable)
-    new winston.transports.Console({
-      format: consoleFormat,
-    }),
-    // All logs in JSON
-    new winston.transports.File({
-      filename: `${LogDirectory}/combined.ndjson`,
-      format: jsonFormat,
-      maxsize: 1024 * 1024,
-      maxFiles: 1
-    }),
-    // All logs human-readable
-    new winston.transports.File({
-      filename: `${LogDirectory}/combined.log`,
-      format: humanFileFormat,
-      maxsize: 1024 * 1024,
-      maxFiles: 1
-    }),
-    // Only errors human-readable
-    new winston.transports.File({
-      filename: `${LogDirectory}/error.log`,
-      level: "error",
-      format: humanFileFormat,
-      maxsize: 1024 * 1024,
-      maxFiles: 1
-    }),
-  ],
-});
-
-
-// Hook that broadcasts the logged message for any live watchers
-logger.on('data', (log) => {
-  broadcast(
-    JSON.stringify({
-      level: log.level,
-      message: log.message,
-      timestamp: new Date().toISOString()
-    }),
-    Topic.log
-  ).catch((err) => {
-    console.error('Failed to broadcast log:', err);
-  });
-});
-
 
 declare global {
-  var logger: winston.Logger;
+  var logger: pino.Logger;
 }
 
 if (!global.logger) {

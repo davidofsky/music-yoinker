@@ -9,7 +9,7 @@ export async function GET(req: NextRequest) {
   try {
     return NextResponse.json({ exists: await ListenBrainz.userExists(name) });
   } catch (err) {
-    logger.error('[ListenBrainz] User check failed:', err);
+    logger.error({ err }, '[ListenBrainz] User check failed');
     return NextResponse.json({ error: 'Could not reach ListenBrainz' }, { status: 502 });
   }
 }
