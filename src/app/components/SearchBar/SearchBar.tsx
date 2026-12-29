@@ -2,7 +2,7 @@
 import axios from "axios";
 import { useRef, useState, Dispatch, SetStateAction, useContext, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Input, InputRef } from "antd";
+import { App, Input, InputRef } from "antd";
 import { LoadingCtx } from "@/app/context";
 import { BrowseMode } from "../Browser/Browser"
 
@@ -19,6 +19,7 @@ type Props = {
 
 const SearchBar = (props: Props) => {
   const [, setLoading] = useContext(LoadingCtx)!;
+  const { message } = App.useApp();
   const router = useRouter();
   const searchParams = useSearchParams();
   const searchRef = useRef<InputRef>(null);
@@ -50,10 +51,16 @@ const SearchBar = (props: Props) => {
     router.push(`?q=${encodeURIComponent(query)}&mode=${modeString}`);
 
     const { endpoint, setter } = stateSetterConfig[props.browseMode];
-    const result = await axios.get(endpoint, { params: { query } });
-    setter(result.data);
-
-    setLoading(false);
+    try {
+      const result = await axios.get(endpoint, { params: { query } });
+      setter(result.data);
+    } catch (error) {
+      console.error("Search failed:", error);
+      setter([]);
+      message.error({ content: "Search failed. Try again later.", key: "search" });
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (

@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import axios from "axios";
-import { Button, Flex, Slider, Typography, theme } from "antd";
+import { App, Button, Flex, Slider, Typography, theme } from "antd";
 import { FaDownload, FaPause, FaPlay, FaTimes } from "react-icons/fa";
 import { usePlayer } from "@/app/hooks/usePlayer";
 import { useQueue } from "@/app/hooks/useQueue";
@@ -21,6 +21,7 @@ const Player = () => {
   const { token } = theme.useToken();
   const { track, playing, loading, error, currentTime, duration, toggle, seek, stop } = usePlayer();
   const queue = useQueue();
+  const { message } = App.useApp();
   const [adding, setAdding] = useState(false);
   const [scrub, setScrub] = useState<number | null>(null);
 
@@ -41,6 +42,7 @@ const Player = () => {
       await axios.post('/api/tracks', [track]);
     } catch (err) {
       console.error('Failed to add to library:', err);
+      message.error('Could not add this to the queue. Try again later.');
     } finally {
       setAdding(false);
     }

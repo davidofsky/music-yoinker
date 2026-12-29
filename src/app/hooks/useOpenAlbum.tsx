@@ -1,11 +1,13 @@
 import { useContext } from "react"
 import axios from "axios"
+import { App } from "antd"
 import { OpenAlbumCtx, LoadingCtx } from "@/app/context"
 import { IAlbum } from "../interfaces/album.interface"
 
 export const useOpenAlbum = () => {
   const [, setOpenAlbum] = useContext(OpenAlbumCtx)!
   const [, setLoading] = useContext(LoadingCtx)!
+  const { message } = App.useApp()
 
   const openAlbum = async (album: IAlbum) => {
     setLoading(true)
@@ -24,6 +26,7 @@ export const useOpenAlbum = () => {
       })
     } catch (error) {
       console.error("Failed to open album:", error)
+      message.error("Could not open this album. Try again later.")
     } finally {
       setLoading(false)
     }

@@ -1,7 +1,7 @@
 "use client"
 import { useContext, useState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
-import { Flex, Layout, Segmented, theme } from "antd";
+import { App, Flex, Layout, Segmented, theme } from "antd";
 import { FaCompass, FaSpotify } from "react-icons/fa";
 import Logo from "../Logo/Logo";
 import HomeBanner from "../HomeBanner/HomeBanner";
@@ -29,6 +29,7 @@ const Browser = () => {
   const [openQueue] = useContext(OpenQueueCtx)!;
   const [loading, setLoading] = useContext(LoadingCtx)!;
   const { token } = useToken();
+  const { message } = App.useApp();
   const searchParams = useSearchParams();
 
   const [browseMode, setBrowseMode] = useState<BrowseMode>(BrowseMode.Albums)
@@ -78,6 +79,8 @@ const Browser = () => {
       setter(result.data);
     } catch (error) {
       console.error("Search failed:", error);
+      setter([]);
+      message.error({ content: "Search failed. Try again later.", key: "search" });
     }
     setLoading(false);
   }

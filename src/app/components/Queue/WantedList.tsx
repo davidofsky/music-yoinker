@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { FaTrash } from 'react-icons/fa';
 import axios from 'axios';
-import { Button, Card, Flex, Tooltip, Typography } from 'antd';
+import { App, Button, Card, Flex, Tooltip, Typography } from 'antd';
 import { useQueue } from '@/app/hooks/useQueue';
 import { IWantedTrack } from '@/app/interfaces/wanted.interface';
 
@@ -15,19 +15,21 @@ const nextAttempt = (time: number | null) => {
 
 export function WantedList() {
   const queue = useQueue();
+  const { message } = App.useApp();
   const [wanted, setWanted] = useState<IWantedTrack[]>([]);
 
-  const update = async (request: Promise<{ data: IWantedTrack[] }>) => {
+  const update = useCallback(async (request: Promise<{ data: IWantedTrack[] }>) => {
     try {
       setWanted((await request).data);
     } catch (err) {
       console.error('Failed to update the wanted list:', err);
+      message.error({ content: 'Could not update the wanted list.', key: 'wanted' });
     }
-  };
+  }, [message]);
 
   useEffect(() => {
     update(axios.get('/api/wanted'));
-  }, [queue]);
+  }, [queue, update]);
 
   if (wanted.length === 0) return null;
 

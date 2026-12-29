@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react"
 import axios from "axios"
 import Link from "next/link"
-import { Flex, Typography } from "antd"
+import { App, Flex, Typography } from "antd"
 import MediaGrid from "../MediaGrid/MediaGrid"
 import { useFollowing } from "@/app/hooks/useFollowing"
 import { IAlbum } from "@/app/interfaces/album.interface"
@@ -11,6 +11,7 @@ const { Title, Text } = Typography
 
 const FollowedReleases = () => {
   const { artists } = useFollowing()
+  const { message } = App.useApp()
   const [releases, setReleases] = useState<IAlbum[] | null>(null)
 
   const loadReleases = useCallback(async () => {
@@ -18,8 +19,9 @@ const FollowedReleases = () => {
       setReleases((await axios.get("/api/following/releases")).data)
     } catch (error) {
       console.error("Failed to load new releases:", error)
+      message.error("Could not load the new releases.")
     }
-  }, [])
+  }, [message])
 
   useEffect(() => { loadReleases() }, [loadReleases])
 

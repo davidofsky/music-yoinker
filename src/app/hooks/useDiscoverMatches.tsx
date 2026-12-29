@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import axios from "axios"
+import { App } from "antd"
 import { ITrack } from "@/app/interfaces/track.interface"
 import type { DiscoverFeed, DiscoverTrack, MatchResult } from "@/lib/discovery"
 import { getMatch, matchKey, saveMatches } from "@/app/utils/matchStore"
@@ -50,6 +51,7 @@ export const useDiscoverMatches = (feed: DiscoverFeed | null) => {
   const [shown, setShown] = useState<MatchedSuggestion[]>([])
   const [matchedUpTo, setMatchedUpTo] = useState(0)
   const [matching, setMatching] = useState(false)
+  const { message } = App.useApp()
   const feedRef = useRef<DiscoverFeed | null>(null)
 
   const matchBatch = useCallback(async (current: DiscoverFeed, start: number) => {
@@ -67,11 +69,11 @@ export const useDiscoverMatches = (feed: DiscoverFeed | null) => {
       setMatchedUpTo(start + batch.length)
     } catch (err) {
       console.error('Matching failed:', err)
+      message.error('Could not look up the suggestions. Try again later.')
     } finally {
       if (feedRef.current === current) setMatching(false)
     }
-  }, [])
-
+  }, [message])
   // Once per feed, even when dev runs effects twice.
   useEffect(() => {
     if (feedRef.current === feed) return
