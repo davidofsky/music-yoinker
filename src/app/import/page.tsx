@@ -37,11 +37,12 @@ const ImportPage = () => {
     }
   }
 
-  const count = (status: 'found' | 'missing' | 'failed') => rows.filter(r => r.result?.status === status).length
+  const count = (status: 'found' | 'library' | 'missing' | 'failed') => rows.filter(r => r.result?.status === status).length
   const done = rows.filter(r => r.result).length
 
   const statusTag = ({ result }: ImportRow) => {
     if (!result) return <Tag>{matching ? 'Waiting' : 'Not searched'}</Tag>
+    if (result.status === 'library') return <Tag color="green">In library</Tag>
     if (result.status === 'missing') return <Tag color="red">Not found</Tag>
     if (result.status === 'failed') return <Tag color="orange">Search failed</Tag>
     switch (downloadState(result.track)) {
@@ -87,7 +88,7 @@ const ImportPage = () => {
           ) : (
             <>
               <Flex wrap align="center" justify="space-between" gap="small">
-                <Text>{count('found')} of {rows.length} songs found{count('missing') > 0 && `, ${count('missing')} not found`}{count('failed') > 0 && `, ${count('failed')} failed`}</Text>
+                <Text>{count('found') + count('library')} of {rows.length} songs found{count('missing') > 0 && `, ${count('missing')} not found`}{count('failed') > 0 && `, ${count('failed')} failed`}</Text>
                 <Flex wrap gap="small">
                   <Button onClick={reset}>Reset</Button>
                   {!matching && count('failed') > 0 && <Button onClick={retry}>Retry failed searches</Button>}
