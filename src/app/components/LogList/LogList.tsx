@@ -1,14 +1,35 @@
 "use client";
-import { Fragment, useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import "./LogList.css"
 import { useLog } from "@/app/hooks/useLog";
 import type { Log } from "@/lib/logger";
 
-const day = (log: Log) => new Date(log.timestamp).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
-const time = (log: Log) => new Date(log.timestamp).toLocaleTimeString([], { hour12: false });
+// Reused, because creating a formatter for every row is slow.
+const dayFormat = new Intl.DateTimeFormat([], { weekday: 'long', day: 'numeric', month: 'long' });
+const timeFormat = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+const day = (log: Log) => dayFormat.format(new Date(log.timestamp));
+const time = (log: Log) => timeFormat.format(new Date(log.timestamp));
 
 // "[Netease] GET /search" is split, so the source can be dimmed.
 const splitSource = (message = '') => message.match(/^(\[[^\]]+\])?\s*([\s\S]*)$/)!.slice(1);
+
+// Memo: a new log shouldn't redraw the thousands of rows above it.
+const LogRow = memo(function LogRow({ log, previous }: { log: Log; previous?: Log }) {
+  const [source, text] = splitSource(log.message);
+  return (
+    <>
+      {(!previous || day(log) !== day(previous)) && <div className="log-day">{day(log)}</div>}
+      <div className={`log-row log-${log.level}`}>
+        <span className="log-time">{time(log)}</span>
+        <span className="log-level">{log.level}</span>
+        <span className="log-message">
+          {source && <span className="log-source">{source} </span>}
+          {text}{log.err && `: ${log.err.message}`}
+        </span>
+      </div>
+    </>
+  );
+});
 
 // Scrolls along with new logs, until you scroll up to read something.
 export function LogList({ sticky, onStickyChange }: { sticky: boolean; onStickyChange: (sticky: boolean) => void }) {
@@ -35,22 +56,7 @@ export function LogList({ sticky, onStickyChange }: { sticky: boolean; onStickyC
 
   return (
     <div ref={listRef} className="log-list" onScroll={onScroll}>
-      {logs.map((log, index) => {
-        const [source, text] = splitSource(log.message);
-        return (
-          <Fragment key={index}>
-            {(index === 0 || day(log) !== day(logs[index - 1])) && <div className="log-day">{day(log)}</div>}
-            <div className={`log-row log-${log.level}`}>
-              <span className="log-time">{time(log)}</span>
-              <span className="log-level">{log.level}</span>
-              <span className="log-message">
-                {source && <span className="log-source">{source} </span>}
-                {text}{log.err && `: ${log.err.message}`}
-              </span>
-            </div>
-          </Fragment>
-        );
-      })}
+      {logs.map((log, index) => <LogRow key={index} log={log} previous={logs[index - 1]} />)}
     </div>
   );
 }

@@ -23,7 +23,8 @@ const level = config.LOG_LEVEL === 'silly' ? 'trace'
 const serializeError = (err: unknown): object => {
   if (!(err instanceof Error)) return { message: String(err) };
   const { code, response } = err as { code?: string; response?: { status?: number } };
-  return { type: err.name, message: err.message, code, status: response?.status, stack: err.stack };
+  // The message is empty when a host has several addresses and none of them respond.
+  return { type: err.name, message: err.message || code || err.name, code, status: response?.status, stack: err.stack };
 };
 
 const logFile = (name: string) => createStream(name, { path: LogDirectory, size: '1M', maxFiles: 1 })
@@ -36,7 +37,12 @@ const readable = (options: pretty.PrettyOptions) => pretty({
   ...options,
 });
 
-const logger = pino(
+declare global {
+  var logger: pino.Logger;
+}
+
+// Only create it once: every logger opens the log files.
+global.logger ??= pino(
   {
     level,
     base: null,
@@ -54,13 +60,5 @@ const logger = pino(
     { level: 'trace', stream: { write: (line: string) => { broadcast(line.trim(), Topic.log); } } },
   ])
 );
-
-declare global {
-  var logger: pino.Logger;
-}
-
-if (!global.logger) {
-  global.logger = logger;
-}
 
 export default global.logger;
