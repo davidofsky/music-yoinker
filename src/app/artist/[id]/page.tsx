@@ -112,15 +112,6 @@ const Artist = ({ id, source }: { id: string; source: string | null }) => {
     window.history.replaceState({}, '', `?${newParams}`)
   }
 
-  const refreshReleases = async () => {
-    if (tab === 'similar') return
-    try {
-      setReleases(await fetchReleases(tab))
-    } catch (error) {
-      console.error("Failed to refresh artist:", error)
-    }
-  }
-
   return (
     <div style={{ minHeight: '100vh' }}>
       <div
@@ -179,9 +170,7 @@ const Artist = ({ id, source }: { id: string; source: string | null }) => {
         />
       </Flex>
       <Content style={GRID_CONTENT_STYLE}>
-        {tab !== 'similar' && (
-          <MediaGrid kind="album" items={releases} onDownloadsFinished={refreshReleases} />
-        )}
+        {tab !== 'similar' && <MediaGrid kind="album" items={releases} />}
         {tab === 'similar' && !similar && !similarFailed && <Spin size="large" />}
         {tab === 'similar' && similarFailed && <Empty description="Could not load similar artists. Try again later." />}
         {tab === 'similar' && similar?.length === 0 && <Empty description="No similar artists found" />}

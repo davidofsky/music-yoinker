@@ -1,5 +1,6 @@
 "use client"
-import { CSSProperties, useContext, useEffect, useMemo, useRef } from "react";
+import { CSSProperties, useContext, useEffect, useMemo, useRef, useState } from "react";
+import axios from "axios";
 import { useRouter } from "next/navigation";
 import ChromaGrid, { ChromaItem } from "@/app/reactbits/ChromaGrid";
 import { OpenAlbumCtx } from "@/app/context";
@@ -27,12 +28,11 @@ const gradientFrom = (color?: string | null) =>
 /**
  * Every card grid in the app goes through here, so all cards get the same behaviour:
  * click to open, a spinner while anything of theirs is in the download queue, and a
- * checkmark once it is in the library. Albums and singles can be downloaded, so those
- * grids must say how to reload their items when a download of theirs finishes.
+ * checkmark once it is in the library.
  */
 export type MediaGridProps =
-  | { kind: 'album'; items: IAlbum[]; onDownloadsFinished: () => void }
-  | { kind: 'track'; items: ITrack[]; onDownloadsFinished: () => void; subtitles?: string[] }
+  | { kind: 'album'; items: IAlbum[] }
+  | { kind: 'track'; items: ITrack[]; subtitles?: string[] }
   | { kind: 'artist'; items: IArtist[] };
 
 const MediaGrid = (props: MediaGridProps) => {
@@ -55,15 +55,27 @@ const MediaGrid = (props: MediaGridProps) => {
     return ids;
   }, [queue, props.kind, props.items]);
 
-  // When something of ours leaves the queue, reload so the server tells us it is downloaded.
+  // Items that were downloaded while the grid was open.
+  const [downloadedIds, setDownloadedIds] = useState<Set<number>>(new Set());
+
+  // Failed downloads leave the queue too, so ask the server whether it is in the library.
   const previousDownloading = useRef<Set<number>>(new Set());
-  const onDownloadsFinished = props.kind === 'artist' ? undefined : props.onDownloadsFinished;
   useEffect(() => {
-    const finished = [...previousDownloading.current].some(id => !downloadingIds.has(id));
+    const shown =
+      props.kind === 'album' ? props.items.map(a => ({ id: a.id, artist: { name: a.artists[0]?.name }, album: { title: a.title } })) :
+      props.kind === 'track' ? props.items.map(t => ({ id: t.id, artist: { name: t.artist.name }, album: { title: t.album.title } })) :
+      [];
+    const finished = shown.filter(({ id }) => previousDownloading.current.has(id) && !downloadingIds.has(id));
     previousDownloading.current = downloadingIds;
-    if (finished) onDownloadsFinished?.();
+    if (finished.length === 0) return;
+
+    axios.post<boolean[]>('/api/discover/library', finished)
+      .then(({ data }) => setDownloadedIds(prev => new Set([...prev, ...finished.filter((_, i) => data[i]).map(f => f.id)])))
+      .catch(error => console.error("Library check failed:", error));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [downloadingIds]);
+
+  const isInLibrary = (item: IAlbum | ITrack) => item.isDownloaded || downloadedIds.has(item.id);
 
   const items: ChromaItem[] = (() => {
     switch (props.kind) {
@@ -75,8 +87,8 @@ const MediaGrid = (props: MediaGridProps) => {
           year: album.releaseDate?.split("-")[0],
           borderColor: BORDER_COLOR,
           gradient: gradientFrom(album.vibrantColor),
-          isDownloaded: album.isDownloaded,
-          isDownloading: !album.isDownloaded && downloadingIds.has(album.id),
+          isDownloaded: isInLibrary(album),
+          isDownloading: !isInLibrary(album) && downloadingIds.has(album.id),
           onClick: () => openAlbum(album),
         }));
       case 'track':
@@ -87,9 +99,9 @@ const MediaGrid = (props: MediaGridProps) => {
           year: track.releaseDate?.split("-")[0],
           borderColor: BORDER_COLOR,
           gradient: gradientFrom(track.album?.vibrantColor),
-          isDownloaded: track.isDownloaded,
-          isDownloading: !track.isDownloaded && downloadingIds.has(track.id),
-          onPlay: () => play(track),
+          isDownloaded: isInLibrary(track),
+          isDownloading: !isInLibrary(track) && downloadingIds.has(track.id),
+          onPlay: () => play({ ...track, isDownloaded: isInLibrary(track) }),
           isPlaying: isPlaying(track),
           location: props.subtitles?.[index],
           onClick: () => setOpenAlbum({
