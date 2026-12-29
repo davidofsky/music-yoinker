@@ -12,6 +12,7 @@ import { DownloadTrackSource } from './hifi'
 import musicRepository from './music.repository'
 import logger from './logger';
 import Config from './config';
+import JsonFile from './jsonFile';
 import Version from './version';
 import { sourceLabel } from '@/app/interfaces/source.interface';
 import { ITrack } from '@/app/interfaces/track.interface';
@@ -24,6 +25,7 @@ class Downloader {
   // still go one at a time (see onPrimary); only the Lucida fallback overlaps.
   private static readonly LUCIDA_CONCURRENCY = 3;
   private queue: ITrack[] = [];
+  private queueFile = new JsonFile<ITrack>('queue.json');
   private active: Set<ITrack> = new Set();
   private workers = 0;
   private primaryTurn: Promise<unknown> = Promise.resolve();
@@ -100,9 +102,21 @@ class Downloader {
     return s.padStart(Config.TRACK_PAD_LENGTH, '0');
   }
 
+  public start() {
+    const saved = this.queueFile.read();
+    if (saved.length === 0) return;
+    logger.info(`[Downloader] Resuming ${saved.length} queued tracks`);
+    this.AddToQueue(saved);
+  }
+
+  private queueChanged() {
+    this.queueFile.write(this.queue);
+    broadcast(JSON.stringify(this.queue), Topic.queue);
+  }
+
   public AddToQueue(tracks: ITrack[]) {
     this.queue.push(...tracks);
-    broadcast(JSON.stringify(this.queue), Topic.queue);
+    this.queueChanged();
     this.download();
   }
 
@@ -113,7 +127,7 @@ class Downloader {
     if (index === -1) return `Queue does not contain track with id: ${trackId}.`;
     if (this.active.has(this.queue[index])) return `Track with id ${trackId} is currently being processed.`;
     this.queue.splice(index, 1);
-    broadcast(JSON.stringify(this.queue), Topic.queue);
+    this.queueChanged();
     return null
   }
 
@@ -140,7 +154,7 @@ class Downloader {
       }
       this.active.delete(track);
       this.queue.splice(this.queue.indexOf(track), 1);
-      broadcast(JSON.stringify(this.queue), Topic.queue);
+      this.queueChanged();
     }
   }
 
@@ -195,8 +209,9 @@ class Downloader {
        * Keep a timestamped cache so we only re-clean if the last clean
        * was older than `CLEAN_EXISTING_DOWNLOADS_TTL_MS` (default 1 hour).
        */
-      if (Config.CLEAN_EXISTING_DOWNLOADS) {
+      if (Config.CLEAN_EXISTING_DOWNLOADS && !track.keepExisting) {
         this.removeExistingAlbum(albumDir);
+        this.keepExistingFor(track);
       }
 
       fs.mkdirSync(albumDir, { recursive: true });
@@ -302,6 +317,16 @@ class Downloader {
     }
 
     return { payload: Buffer.concat(buffers), contentType };
+  }
+
+  // Prevents the rest of the album from deleting these files again after a restart
+  private keepExistingFor(track: ITrack) {
+    for (const queued of this.queue) {
+      if (queued.source === track.source && queued.album?.id === track.album.id) {
+        queued.keepExisting = true;
+      }
+    }
+    this.queueFile.write(this.queue);
   }
 
   private removeExistingAlbum(albumDir: string) {

@@ -47,4 +47,5 @@ export interface ITrack {
   source?: MusicSource;
   releaseDate?: string;
   albumArtist?: string;
+  keepExisting?: boolean;
 }
