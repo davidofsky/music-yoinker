@@ -11,6 +11,8 @@ export default class MusicBrainz {
 
   private static readonly TIMEOUT_MS = 10_000;
   private static readonly MAX_CACHED_ALBUMS = 50;
+  private static readonly SEARCH_ATTEMPTS = 5;
+  private static readonly RETRY_DELAY_MS = 1500;
   private static albumGenres = new Map<string, Promise<string[]>>();
 
   /**
@@ -47,6 +49,19 @@ export default class MusicBrainz {
       return await Promise.race([request, timeout]);
     } finally {
       clearTimeout(timer);
+    }
+  }
+
+  // Also searches aliases: a Chinese or Japanese artist is often listed under the name in their own script.
+  public static async searchArtists(name: string): Promise<{ id: string; name: string; aliases?: { name: string }[] }[]> {
+    const phrase = `"${name.replace(/["\\]/g, '\\$&')}"`;
+    const query = `artist:${phrase} OR alias:${phrase}`;
+    for (let attempt = 1; ; attempt++) {
+      const { artists } = await this.withTimeout(this.mbApi.search('artist', { query, limit: 50 }));
+      // No list means MusicBrainz was too busy to answer, which usually passes quickly.
+      if (artists) return artists;
+      if (attempt === this.SEARCH_ATTEMPTS) throw new Error('MusicBrainz returned no search result');
+      await new Promise(resolve => setTimeout(resolve, this.RETRY_DELAY_MS));
     }
   }
 

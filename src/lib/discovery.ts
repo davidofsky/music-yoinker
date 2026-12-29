@@ -82,7 +82,7 @@ export function matchingTracks(results: ITrack[], wantedTitle: string, wantedArt
 // helpers
 
 // At most `limit` in flight; failures become null.
-async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<(R | null)[]> {
+export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<(R | null)[]> {
   const results: (R | null)[] = new Array(items.length).fill(null);
   let next = 0;
   const worker = async () => {

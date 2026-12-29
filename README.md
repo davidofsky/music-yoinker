@@ -61,6 +61,9 @@ The Discover page suggests tracks you haven't heard yet, based on what you liste
 
 Any track, on any page, can also be played in the browser without downloading it. Previews stream at 320 kbps (AAC on Tidal, MP3 on Qobuz and NetEase); downloads stay lossless.
 
+#### Similar artists
+The *Similar artists* tab on an artist's page shows up to 20 artists that people on ListenBrainz play together with that artist. Nothing needs to be configured, and no ListenBrainz account is needed. Artists that none of your sources have are left out.
+
 #### Following artists
 Press "Follow" on an artist's page and their releases of the last 30 days show up on the homepage. Followed artists are checked once a day. Turn on "Download new releases" for an artist to also add everything released from that day on to your library automatically. The list is shared by everyone who uses the same Yoinker, and is stored in `DATA_DIRECTORY`.
 

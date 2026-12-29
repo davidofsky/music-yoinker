@@ -6,8 +6,8 @@ import { MusicSource } from '@/app/interfaces/source.interface';
 
 // Finds the songs of an imported playlist on the configured sources.
 
-// to prevent ratelimitting
-const REQUEST_GAP_MS: Partial<Record<MusicSource, number>> = { qobuz: 2000 };
+// arcod allows 13 searches a minute
+const REQUEST_GAP_MS: Partial<Record<MusicSource, number>> = { qobuz: 5000 };
 const MAX_CACHED = 5000;
 
 const isSameAlbum = (a: string, b: string) => !!a && !!b && normTitle(a) === normTitle(b);
