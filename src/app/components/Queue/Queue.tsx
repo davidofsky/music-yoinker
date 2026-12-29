@@ -9,6 +9,7 @@ import { useGroupedQueue } from '@/app/hooks/useGroupedQueue';
 import { sourceLabel } from '@/app/interfaces/source.interface';
 import { QueueItemRow } from './QueueItemRow';
 import { QueuedGroup } from './QueuedGroup';
+import { WantedList } from './WantedList';
 
 const { Text } = Typography;
 
@@ -93,6 +94,7 @@ const Queue = () => {
           ) : (
             groupedQueue.map(renderQueueItem)
           )}
+          {openQueue && <WantedList />}
         </Flex>
       </Drawer>
       <FloatButton

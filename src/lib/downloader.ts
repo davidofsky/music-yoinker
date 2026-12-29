@@ -15,9 +15,11 @@ import Config from './config';
 import JsonFile from './jsonFile';
 import RateLimitError from './rateLimitError';
 import Version from './version';
+import wanted from './wanted';
 import { MusicSource, sourceLabel } from '@/app/interfaces/source.interface';
 import { ITrack } from '@/app/interfaces/track.interface';
 import { IAlbum } from '@/app/interfaces/album.interface';
+import { IWantedTrack } from '@/app/interfaces/wanted.interface';
 
 type AlbumInfo = { albumArtist: string; releaseDate: string; genres: string[]; copyright?: string };
 
@@ -25,6 +27,7 @@ class Downloader {
   // Lucida spends most of each track preparing it, so a few run at once. The regular sources
   // still go one at a time (see onPrimary); only the Lucida fallback overlaps.
   private static readonly LUCIDA_CONCURRENCY = 3;
+  private static readonly WANTED_CHECK_MS = 5 * 60 * 1000;
   private queue: ITrack[] = [];
   private queueFile = new JsonFile<ITrack>('queue.json');
   private active: Set<ITrack> = new Set();
@@ -110,10 +113,48 @@ class Downloader {
   }
 
   public start() {
+    setInterval(() => this.probeWanted(), Downloader.WANTED_CHECK_MS);
     const saved = this.queueFile.read();
     if (saved.length === 0) return;
     logger.info(`[Downloader] Resuming ${saved.length} queued tracks`);
     this.AddToQueue(saved);
+  }
+
+  private isQueued(track: ITrack): boolean {
+    return this.queue.some(q => wanted.key(q) === wanted.key(track));
+  }
+
+  public GetWanted = (): IWantedTrack[] => {
+    return wanted.list().filter(item => !this.isQueued(item.track));
+  }
+
+  // Only try one track per source, because the source could still be down
+  private probeWanted() {
+    const probes = new Map<MusicSource, IWantedTrack>();
+    for (const item of wanted.due()) {
+      const source = this.sourceOf(item.track);
+      const isBusy = this.queue.some(q => this.sourceOf(q) === source);
+      if (isBusy || probes.has(source)) continue;
+      probes.set(source, item);
+    }
+    this.queueWanted([...probes.values()]);
+  }
+
+  public RetryWanted() {
+    this.queueWanted(wanted.list());
+  }
+
+  private queueWanted(items: IWantedTrack[]) {
+    const tracks: ITrack[] = [];
+    for (const { track } of items) {
+      if (this.isQueued(track)) continue;
+      if (this.IsTrackFileDownloaded(track)) {
+        wanted.remove(wanted.key(track));
+        continue;
+      }
+      tracks.push({ ...track, keepExisting: true });
+    }
+    if (tracks.length > 0) this.AddToQueue(tracks);
   }
 
   private queueChanged() {
@@ -133,7 +174,8 @@ class Downloader {
     const index = this.queue.findIndex(q => q.id.toString() === trackId.toString());
     if (index === -1) return `Queue does not contain track with id: ${trackId}.`;
     if (this.active.has(this.queue[index])) return `Track with id ${trackId} is currently being processed.`;
-    this.queue.splice(index, 1);
+    const [removed] = this.queue.splice(index, 1);
+    wanted.remove(wanted.key(removed));
     this.queueChanged();
     return null
   }
@@ -154,18 +196,25 @@ class Downloader {
   private async worker() {
     for (let track = this.nextTrack(); track; track = this.nextTrack()) {
       this.active.add(track);
+      let sourceWorksAgain = false;
       try {
         await this.downloadTrack(track);
+        sourceWorksAgain = wanted.remove(wanted.key(track));
       } catch (err) {
         if (err instanceof RateLimitError) {
           this.active.delete(track);
           continue;
         }
         logger.error(`Error downloading track ${track.title}:`, err);
+        wanted.add(track, (err as Error)?.message ?? String(err));
       }
       this.active.delete(track);
       this.queue.splice(this.queue.indexOf(track), 1);
       this.queueChanged();
+      if (sourceWorksAgain) {
+        const source = this.sourceOf(track);
+        this.queueWanted(wanted.due().filter(item => this.sourceOf(item.track) === source));
+      }
     }
   }
 
