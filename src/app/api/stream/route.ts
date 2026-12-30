@@ -41,7 +41,7 @@ export async function GET(req: NextRequest) {
         const queue = Downloader.GetQueue();
         controller.enqueue(encoder.encode(`data: ${JSON.stringify(queue)}\n\n`));
       } catch (err) {
-        logger.error(`[SSE ${clientId}] Failed to get initial queue:`, err);
+        logger.error({ err }, `[SSE ${clientId}] Failed to get initial queue`);
         controller.enqueue(encoder.encode(`data: ${JSON.stringify([])}\n\n`));
       }
 

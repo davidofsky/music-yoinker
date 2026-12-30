@@ -1,71 +1,62 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { FaCircleInfo, FaCircleExclamation, FaXmark, FaTriangleExclamation } from "react-icons/fa6";
-import { Button, Card, Flex, Tag, Typography } from "antd";
+import { memo, useEffect, useRef } from "react";
 import "./LogList.css"
 import { useLog } from "@/app/hooks/useLog";
+import type { Log } from "@/lib/logger";
 
-const { Text } = Typography;
+// Reused, because creating a formatter for every row is slow.
+const dayFormat = new Intl.DateTimeFormat([], { weekday: 'long', day: 'numeric', month: 'long' });
+const timeFormat = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+const day = (log: Log) => dayFormat.format(new Date(log.timestamp));
+const time = (log: Log) => timeFormat.format(new Date(log.timestamp));
 
-const LEVEL_COLOR: Record<string, string> = {
-    error: "red",
-    warn: "gold",
-    info: "blue",
-    debug: "default",
-};
+// "[Netease] GET /search" is split, so the source can be dimmed.
+const splitSource = (message = '') => message.match(/^(\[[^\]]+\])?\s*([\s\S]*)$/)!.slice(1);
 
-const getLogIcon = (level: string) => {
-    switch (level) {
-        case "error":
-            return <FaXmark />;
-        case "warn":
-            return <FaTriangleExclamation />;
-        case "info":
-            return <FaCircleInfo />;
-        default:
-            return <FaCircleExclamation />;
-    }
-};
+// Memo: a new log shouldn't redraw the thousands of rows above it.
+const LogRow = memo(function LogRow({ log, previous }: { log: Log; previous?: Log }) {
+  const [source, text] = splitSource(log.message);
+  return (
+    <>
+      {(!previous || day(log) !== day(previous)) && <div className="log-day">{day(log)}</div>}
+      <div className={`log-row log-${log.level}`}>
+        <span className="log-time">{time(log)}</span>
+        <span className="log-level">{log.level}</span>
+        <span className="log-message">
+          {source && <span className="log-source">{source} </span>}
+          {text}{log.err && `: ${log.err.message}`}
+        </span>
+      </div>
+    </>
+  );
+});
 
-export function LogList() {
-    const listRef = useRef<HTMLDivElement | null>(null);
-    const bottomRef = useRef<HTMLDivElement | null>(null);
-    const [sticky, setSticky] = useState(true);
-    const logs = useLog();
+// Scrolls along with new logs, until you scroll up to read something.
+export function LogList({ sticky, onStickyChange }: { sticky: boolean; onStickyChange: (sticky: boolean) => void }) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const lastTop = useRef(0);
+  const logs = useLog();
 
-    useEffect(() => {
-        if (sticky) {
-            bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-        }
-    }, [logs, sticky]);
+  useEffect(() => {
+    const list = listRef.current;
+    if (sticky && list) list.scrollTop = list.scrollHeight;
+  }, [logs, sticky]);
 
-    return (
-      <Flex vertical align="center" gap="middle" style={{ width: '100%', maxWidth: '50em' }}>
-        <Flex vertical gap="small" ref={listRef} style={{ width: '100%', maxHeight: '75vh', overflowY: 'auto' }}>
-            {logs.map((log, index) => (
-                <Card key={index} size="small" className="LogItem">
-                    <Flex align="center" gap="small">
-                        {getLogIcon(log.level)}
-                        <Flex vertical style={{ flex: 1 }}>
-                            <Flex align="center" gap="small">
-                                <Tag color={LEVEL_COLOR[log.level] ?? "default"}>{log.level}</Tag>
-                                <Text type="secondary" style={{ fontSize: '80%' }}>
-                                    {new Date(log.timestamp).toLocaleString()}
-                                </Text>
-                            </Flex>
-                            <Text>{log.message}</Text>
-                        </Flex>
-                    </Flex>
-                </Card>
-            ))}
-            <div ref={bottomRef} />
-        </Flex>
-        <Button
-          type={sticky ? "primary" : "default"}
-          style={{ alignSelf: 'flex-end' }}
-          onClick={() => setSticky(!sticky)}>
-          Stick to bottom {sticky ? "(enabled)" : "(disabled)"}
-        </Button>
-      </Flex>
-    );
+  const onScroll = () => {
+    const list = listRef.current!;
+    const scrolledUp = list.scrollTop < lastTop.current;
+    const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 20;
+    lastTop.current = list.scrollTop;
+
+    if (atBottom) onStickyChange(true);
+    else if (scrolledUp) onStickyChange(false);
+    // The list grew while scrolling, for example because the page was still loading.
+    else if (sticky) list.scrollTop = list.scrollHeight;
+  };
+
+  return (
+    <div ref={listRef} className="log-list" onScroll={onScroll}>
+      {logs.map((log, index) => <LogRow key={index} log={log} previous={logs[index - 1]} />)}
+    </div>
+  );
 }

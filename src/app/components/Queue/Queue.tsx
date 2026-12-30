@@ -3,7 +3,7 @@ import { FaTasks } from 'react-icons/fa'
 import { useQueue } from '@/app/hooks/useQueue';
 import { useContext, useEffect, useState } from 'react';
 import axios from 'axios';
-import { Alert, Drawer, Flex, FloatButton, Typography } from 'antd';
+import { Alert, App, Drawer, Flex, FloatButton, Typography } from 'antd';
 import { OpenQueueCtx } from '@/app/context';
 import { useGroupedQueue } from '@/app/hooks/useGroupedQueue';
 import { sourceLabel } from '@/app/interfaces/source.interface';
@@ -20,6 +20,7 @@ const formatTime = (time: number) => {
 const Queue = () => {
   const [openQueue, setOpenQueue] = useContext(OpenQueueCtx)!;
   const queuedTracks = useQueue();
+  const { message } = App.useApp();
   const [currentDownload, setCurrentDownload] = useState<string|null>(null);
   const { groupedQueue } = useGroupedQueue(queuedTracks);
 
@@ -46,6 +47,7 @@ const Queue = () => {
       await axios.delete("/api/track", { params: { id: trackId } });
     } catch (err) {
       console.error('Failed to remove track:', err);
+      message.error('Could not remove this song from the queue.');
     }
   }
 

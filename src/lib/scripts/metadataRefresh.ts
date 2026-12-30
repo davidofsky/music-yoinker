@@ -260,7 +260,7 @@ class MetadataRefreshService {
       try {
         results = (await musicRepository.searchAlbum(query)).filter(album => this.isAllowedSource(album.source, metadata));
       } catch (error) {
-        logger.warn(`[MetadataRefresh] Album search failed for query "${query}":`, error);
+        logger.warn({ err: error }, `[MetadataRefresh] Album search failed for query "${query}"`);
         continue;
       }
 
@@ -494,7 +494,7 @@ class MetadataRefreshService {
           logger.info(`[MetadataRefresh] Refreshed ${path.basename(filePath)}`);
         } catch (error) {
           stats.failed += 1;
-          logger.error(`[MetadataRefresh] Failed to refresh ${filePath}:`, error);
+          logger.error({ err: error }, `[MetadataRefresh] Failed to refresh ${filePath}`);
         }
       }
     }

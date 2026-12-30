@@ -32,9 +32,10 @@ export function addClient(clientId: string, controller: ReadableStreamDefaultCon
 }
 
 export function removeClient(clientId: string) {
-  logger.debug(`[Broadcast] Removing client ${clientId}`);
   const state = getState();
   state.clientControllers = state.clientControllers.filter(c => c.clientId !== clientId);
+  // Only log after removing: this line is sent to the clients too.
+  logger.debug(`[Broadcast] Removing client ${clientId}`);
 }
 
 const encoder = new TextEncoder();

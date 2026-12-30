@@ -86,7 +86,7 @@ With `CLEAN_EXISTING_DOWNLOADS=true`, importing one song of an album first remov
 - `TRACK_TITLE_SEPARATOR`: (optional) Separator used between track number and track title in filenames. Default is ` `. When you want to use special characters or spaces, wrap the value in quotes (e.g., `" - "`).
 - `TRACK_PAD_LENGTH`: (optional) Number of digits to pad track numbers to. Default is `1`.
 - `RELEASE_CHECK_INTERVAL_HOURS`: (optional) Hours between checks for new releases of followed artists. Default is `24`; `0` turns the checks off.
-- `LOG_LEVEL`: (optional) Controls which log messages are shown in the console. Default is `info`. <br> Possible values are `error`, `warn`, `info`, `http`, `verbose`, `debug`, `silly`.
+- `LOG_LEVEL`: (optional) Controls which log messages are shown in the console. Default is `info`. <br> Possible values are `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`.
 
 ## Migrator
 A migration script is built to help migrate existing or old downloads to the new format used by Yoinker. You can run it with:

@@ -1,12 +1,79 @@
-.LogItem {
-    opacity: 0;
-    transform: scale(0.9);
-    animation: LogItem 0.6s ease-out forwards;
+.log-list {
+  height: 100%;
+  overflow-y: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
-@keyframes LogItem {
-  to {
-    transform: scale(1);
-    opacity: 1;
+.log-day {
+  position: sticky;
+  top: 0;
+  padding: 4px 12px;
+  background: #000;
+  color: #888;
+}
+
+.log-row {
+  display: grid;
+  grid-template-columns: 8ch 5ch 1fr;
+  column-gap: 12px;
+  padding: 1px 12px;
+  border-left: 3px solid transparent;
+}
+
+.log-row:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.log-time,
+.log-level,
+.log-source,
+.log-debug .log-message,
+.log-trace .log-message {
+  color: #888;
+}
+
+.log-message {
+  overflow-wrap: anywhere;
+}
+
+.log-warn {
+  border-left-color: #d8a838;
+}
+
+.log-warn .log-level {
+  color: #d8a838;
+}
+
+.log-warn .log-message {
+  color: #f0dfb4;
+}
+
+.log-error,
+.log-fatal {
+  border-left-color: #e5534b;
+  background: rgba(229, 83, 75, 0.1);
+}
+
+.log-error .log-level,
+.log-fatal .log-level {
+  color: #ff7b72;
+}
+
+.log-error .log-message,
+.log-fatal .log-message {
+  color: #ffcdc9;
+}
+
+/* Time and level above the message, or little room is left for it. */
+@media (max-width: 600px) {
+  .log-row {
+    grid-template-columns: 8ch 1fr;
+    padding-block: 4px;
+  }
+
+  .log-message {
+    grid-column: 1 / -1;
   }
 }

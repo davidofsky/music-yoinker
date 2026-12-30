@@ -1,6 +1,6 @@
 import { FaDownload, FaPause, FaPlay } from 'react-icons/fa'
 import axios from "axios"
-import { Modal, Button, Flex, Typography, Listy } from "antd"
+import { App, Modal, Button, Flex, Typography, Listy } from "antd"
 import { OpenAlbumCtx } from "@/app/context"
 import { useContext, useState } from "react"
 import { useRouter } from "next/navigation"
@@ -14,6 +14,7 @@ const AlbumViewer = () => {
   const { play } = usePlayer()
   const isPlaying = useIsPlaying()
   const router = useRouter()
+  const { message } = App.useApp()
 
   const closeAction = () => setOpenAlbum(null);
 
@@ -27,7 +28,7 @@ const AlbumViewer = () => {
       });
     } catch (error) {
       console.error(`Failed to download album: ${error}`);
-      // Optionally show error to user
+      message.error("Could not add this to the queue. Try again later.")
     } finally {
       setIsDownloading(false)
     }

@@ -38,7 +38,7 @@ class MigrationService {
     try {
       return await addMetadata(filePath);
     } catch (error) {
-      logger.info(`[Migration] Failed to extract metadata from ${filePath}:`, error);
+      logger.info({ err: error }, `[Migration] Failed to extract metadata from ${filePath}`);
       return {};
     }
   }
@@ -62,7 +62,7 @@ class MigrationService {
 
       logger.info(`[Migration] Successfully updated metadata for ${path.basename(filePath)}`);
     } catch (error) {
-      logger.error(`[Migration] Failed to update metadata for ${filePath}:`, error);
+      logger.error({ err: error }, `[Migration] Failed to update metadata for ${filePath}`);
 
       // Cleanup temp file on error
       if (fs.existsSync(tempFile)) {
@@ -102,7 +102,7 @@ class MigrationService {
           await rule.migrate(filePath, metadata);
           migrated = true;
         } catch (error) {
-          logger.error(`[Migration] Failed to apply rule "${rule.name}":`, error);
+          logger.error({ err: error }, `[Migration] Failed to apply rule "${rule.name}"`);
         }
       }
     }
@@ -147,7 +147,7 @@ class MigrationService {
             const migrated = await this.checkAndMigrate(fullPath);
             if (migrated) migratedCount++;
           } catch (error) {
-            logger.error(`[Migration] Error processing ${fullPath}:`, error);
+            logger.error({ err: error }, `[Migration] Error processing ${fullPath}`);
           }
         }
       }
@@ -169,7 +169,7 @@ class MigrationService {
         return fs.readFileSync(VERSION_FILE, 'utf-8').trim();
       }
     } catch (error) {
-      logger.error('[Migration] Failed to read last migrated version:', error);
+      logger.error({ err: error }, '[Migration] Failed to read last migrated version');
     }
     return null;
   }
@@ -178,7 +178,7 @@ class MigrationService {
     try {
       fs.writeFileSync(VERSION_FILE, version, 'utf-8');
     } catch (error) {
-      logger.error('[Migration] Failed to save last migrated version:', error);
+      logger.error({ err: error }, '[Migration] Failed to save last migrated version');
     }
   }
 
