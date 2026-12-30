@@ -5,6 +5,7 @@ import { ITrack } from '@/app/interfaces/track.interface';
 import { IAlbum } from '@/app/interfaces/album.interface';
 import { IArtist, ISimpleArtist } from '@/app/interfaces/artist.interface';
 import { DownloadTrackSource } from './hifi';
+import NoLosslessError from './noLosslessError';
 
 // Client for a hosted NeteaseCloudMusicApi, e.g. https://ncm.squid.wtf/api
 
@@ -177,7 +178,8 @@ class Netease {
   public static async downloadTrack(id: string): Promise<DownloadTrackSource> {
     const { url, type } = await this.songUrl(id, 999000);
     // NetEase silently serves a lossy file when there is no lossless one.
-    if (type !== 'flac') throw new Error(`[Netease] No lossless version of track ${id}, got: ${type}`);
+    if (type === 'mp3' && Config.ALLOW_LOSSY) return { type: 'direct', url, extension: '.mp3' };
+    if (type !== 'flac') throw new NoLosslessError(`[Netease] No lossless version of track ${id}, got: ${type}`);
     return { type: 'direct', url, extension: '.flac' };
   }
 

@@ -85,6 +85,11 @@ export async function copyAudioWithMetadata(options: {
 
   args.push(...buildMetadataArgs(metadata));
 
+  // MP3 has its own names for these
+  if (path.extname(outputPath).toLowerCase() === '.mp3') {
+    args.push(...buildMetadataArgs({ album_artist: metadata.albumArtist ?? '', disc: metadata.discNumber ?? '' }));
+  }
+
   if (isMp4Like(outputPath)) {
     args.push('-movflags', 'use_metadata_tags');
   }

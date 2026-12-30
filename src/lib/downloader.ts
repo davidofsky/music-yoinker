@@ -14,6 +14,7 @@ import logger from './logger';
 import Config from './config';
 import JsonFile from './jsonFile';
 import RateLimitError from './rateLimitError';
+import NoLosslessError from './noLosslessError';
 import Version from './version';
 import wanted from './wanted';
 import { MusicSource, sourceLabel } from '@/app/interfaces/source.interface';
@@ -21,12 +22,13 @@ import { ITrack } from '@/app/interfaces/track.interface';
 import { IAlbum } from '@/app/interfaces/album.interface';
 import { IWantedTrack } from '@/app/interfaces/wanted.interface';
 import { ImportSong } from '@/app/interfaces/import.interface';
-import { normArtist, normTitle, VARIANT } from './discovery';
+import { matchingTracks, normArtist, normTitle, VARIANT } from './discovery';
 import { addMetadata } from './scripts/media-commands';
 
 const COMPILATION = /^(various artists|original (motion picture )?soundtrack)$/i;
 const AUDIO_EXTENSIONS = ['.flac', '.mp4', '.m4a', '.mp3', '.opus'];
 
+type Upgrade = { from: ITrack; file: string };
 type AlbumInfo = { albumArtist: string; releaseDate: string; genres: string[]; copyright?: string };
 
 class Downloader {
@@ -34,11 +36,13 @@ class Downloader {
   // still go one at a time (see onPrimary); only the Lucida fallback overlaps.
   private static readonly LUCIDA_CONCURRENCY = 3;
   private static readonly WANTED_CHECK_MS = 5 * 60 * 1000;
+  private static readonly MAX_DURATION_DIFFERENCE = 2;
   private queue: ITrack[] = [];
   private queueFile = new JsonFile<ITrack>('queue.json');
   private active: Set<ITrack> = new Set();
   private pausedUntil: Map<MusicSource, number> = new Map();
   private workers = 0;
+  private isUpgrading = false;
   private primaryTurn: Promise<unknown> = Promise.resolve();
   private cleanedAlbumDirs: Map<string, number> = new Map();
   public GetQueue = (): ITrack[] => this.queue.map(track => {
@@ -180,7 +184,10 @@ class Downloader {
   }
 
   public start() {
-    setInterval(() => this.probeWanted(), Downloader.WANTED_CHECK_MS);
+    setInterval(() => {
+      this.probeWanted();
+      this.upgradeNextLossy().catch(err => logger.error({ err }, 'Upgrade error'));
+    }, Downloader.WANTED_CHECK_MS);
     const saved = this.queueFile.read();
     if (saved.length === 0) return;
     logger.info(`[Downloader] Resuming ${saved.length} queued tracks`);
@@ -208,7 +215,85 @@ class Downloader {
   }
 
   public RetryWanted() {
-    this.queueWanted(wanted.list());
+    this.queueWanted(wanted.list().filter(item => !item.lossyFile));
+    wanted.retryLossy();
+  }
+
+  // One per check, because searches are rate limited
+  private async upgradeNextLossy() {
+    const item = wanted.dueLossy()[0];
+    if (!item || this.isUpgrading) return;
+
+    this.isUpgrading = true;
+    try {
+      await this.upgradeLossy(item, item.lossyFile!);
+    } finally {
+      this.isUpgrading = false;
+    }
+  }
+
+  private async upgradeLossy(item: IWantedTrack, file: string) {
+    const key = wanted.key(item.track);
+    const flacFile = file.replace(/\.mp3$/, '.flac');
+    if (fs.existsSync(flacFile)) {
+      fs.rmSync(file, { force: true });
+      wanted.remove(key);
+      return;
+    }
+    if (!fs.existsSync(file)) {
+      wanted.postponeLossy(item, `${file} is gone`, 7);
+      return;
+    }
+
+    const { tracks, sourceFailed } = await this.findLossless(item.track);
+    let error = 'No FLAC found yet';
+    let days = 7;
+    if (sourceFailed) {
+      error = 'Not every source could be searched';
+      days = 1;
+    }
+
+    for (const from of tracks) {
+      try {
+        await this.downloadTrack({ ...item.track, keepExisting: true }, { from, file });
+        logger.info(`[Downloader] Replaced the MP3 of ${item.track.title} with a FLAC from ${sourceLabel(from.source)}`);
+        wanted.remove(key);
+        this.queueChanged();
+        return;
+      } catch (err) {
+        error = (err as Error)?.message ?? String(err);
+        days = 1;
+        logger.error({ err }, `Error upgrading track ${item.track.title}`);
+      }
+    }
+    wanted.postponeLossy(item, error, days);
+  }
+
+  private async findLossless(track: ITrack): Promise<{ tracks: ITrack[]; sourceFailed: boolean }> {
+    const artist = track.artist.name;
+    const tracks: ITrack[] = [];
+    let sourceFailed = false;
+
+    for (const source of musicRepository.sources) {
+      try {
+        const results = await musicRepository.matchTrack(`${artist} ${track.title}`, source);
+        const sameSongs = matchingTracks(results, track.title, [artist]);
+        const match = sameSongs.find(song => this.isLosslessVersion(song, track));
+        if (match) tracks.push({ ...match, source });
+      } catch (err) {
+        sourceFailed = true;
+        logger.warn(`[Downloader] Could not search ${sourceLabel(source)} for a FLAC: ${(err as Error).message}`);
+      }
+    }
+    return { tracks, sourceFailed };
+  }
+
+  private isLosslessVersion(result: ITrack, track: ITrack): boolean {
+    if (['LOW', 'HIGH'].includes(result.audioQuality)) return false;
+
+    const sameKind = VARIANT.test(result.album.title) === VARIANT.test(track.album.title);
+    const difference = Math.abs(result.duration - track.duration);
+    return sameKind && difference <= Downloader.MAX_DURATION_DIFFERENCE;
   }
 
   private queueWanted(items: IWantedTrack[]) {
@@ -265,15 +350,17 @@ class Downloader {
       this.active.add(track);
       let sourceWorksAgain = false;
       try {
-        await this.downloadTrack(track);
+        const file = await this.downloadTrack(track);
         sourceWorksAgain = wanted.remove(wanted.key(track));
+        if (file.endsWith('.mp3')) wanted.addLossy(track, file);
       } catch (err) {
         if (err instanceof RateLimitError) {
           this.active.delete(track);
           continue;
         }
         logger.error({ err }, `Error downloading track ${track.title}`);
-        wanted.add(track, (err as Error)?.message ?? String(err));
+        const canRetry = !(err instanceof NoLosslessError);
+        wanted.add(track, (err as Error)?.message ?? String(err), canRetry);
       }
       this.active.delete(track);
       this.queue.splice(this.queue.indexOf(track), 1);
@@ -314,7 +401,8 @@ class Downloader {
     return { albumArtist, releaseDate, genres, copyright: details?.copyright };
   }
 
-  private async downloadTrack(track: ITrack) {
+  // An upgrade replaces a file with audio from another track, but keeps the tags
+  private async downloadTrack(track: ITrack, upgrade?: Upgrade): Promise<string> {
     let tmpFile: tmp.FileResult | null = null;
 
     try {
@@ -326,22 +414,26 @@ class Downloader {
           return { albumArtist: track.artist.name, releaseDate: track.releaseDate || '', genres: [] as string[] };
         });
 
-      const { payload, extension } = await this.fetchTrack(track);
+      const { payload, extension } = upgrade ? await this.fetchLossless(upgrade.from) : await this.fetchTrack(track);
 
       tmpFile = tmp.fileSync({ postfix: extension });
       const filePath = tmpFile.name;
 
       fs.writeFileSync(filePath, payload);
 
-      const fileName = `${this.fileStem(track)}${extension}`;
-
       const tidalAlbumResult = await tidalAlbum;
 
-      const albumDir = path.join(
+      let stem = this.fileStem(track);
+      let albumDir = path.join(
         Config.MUSIC_DIRECTORY,
         this.sanitizeFilename(tidalAlbumResult.albumArtist),
         this.sanitizeFilename(track.album.title || track.title)
       );
+      if (upgrade) {
+        stem = path.parse(upgrade.file).name;
+        albumDir = path.dirname(upgrade.file);
+      }
+      const fileName = `${stem}${extension}`;
 
       /**
        * If configured, remove existing files in the target album directory.
@@ -384,7 +476,10 @@ class Downloader {
       logger.debug("Removing file: " + tempFile);
       fs.rmSync(tempFile);
 
+      if (extension === '.flac') fs.rmSync(path.join(albumDir, `${stem}.mp3`), { force: true });
+
       logger.info(`Completed track: ${track.title}`);
+      return finalPath;
     } catch (e) {
       if (e instanceof AxiosError) {
         // Don't log the raw axios response: it holds circular req/res refs that crash the JSON logger.
@@ -410,18 +505,28 @@ class Downloader {
     }
   }
 
+  private fetchFromOwnSource(track: ITrack): Promise<{ payload: Buffer; extension: string }> {
+    return this.onPrimary(async () => {
+      const pausedUntil = this.pausedUntil.get(this.sourceOf(track));
+      if (pausedUntil) throw new RateLimitError('Source is paused', pausedUntil);
+      try {
+        return await this.fetchSource(await musicRepository.downloadTrack(track.id.toString(), track.source), sourceLabel(track.source));
+      } catch (e) {
+        if (e instanceof RateLimitError) this.pause(this.sourceOf(track), e.retryAt);
+        throw e;
+      }
+    });
+  }
+
+  private async fetchLossless(track: ITrack): Promise<{ payload: Buffer; extension: string }> {
+    const result = await this.fetchFromOwnSource(track);
+    if (result.extension !== '.flac') throw new Error(`${sourceLabel(track.source)} has no FLAC of ${track.title}`);
+    return result;
+  }
+
   private async fetchTrack(track: ITrack): Promise<{ payload: Buffer; extension: string }> {
     try {
-      return await this.onPrimary(async () => {
-        const pausedUntil = this.pausedUntil.get(this.sourceOf(track));
-        if (pausedUntil) throw new RateLimitError('Source is paused', pausedUntil);
-        try {
-          return await this.fetchSource(await musicRepository.downloadTrack(track.id.toString(), track.source), sourceLabel(track.source));
-        } catch (e) {
-          if (e instanceof RateLimitError) this.pause(this.sourceOf(track), e.retryAt);
-          throw e;
-        }
-      });
+      return await this.fetchFromOwnSource(track);
     } catch (e) {
       // Don't use lucida here, it could return a different version of the track
       if (e instanceof RateLimitError) throw e;

@@ -11,6 +11,7 @@ It is intended to be used alongside self-hosted music servers such as **Navidrom
 - Downloads are processed through a queue, which continues after a restart
 - Downloads wait when Qobuz is rate limited
 - Failed downloads are put on a wanted list and retried later
+- Can download an MP3 when there is no FLAC, and replaces it later
 - **ffmpeg** is used to embed metadata and cover art into the final FLAC files
 - The UI is designed to be **mobile-friendly** and straightforward
 - Genres are sadly not available through the **hifi-api**, so these are retrieved from [MusicBrainz](https://musicbrainz.org)..
@@ -59,7 +60,7 @@ Then open http://localhost:3000, click "Log in" and enter the printed code. Run 
 #### Discovery (ListenBrainz)
 The Discover page suggests tracks you haven't heard yet, based on what you listen to on [ListenBrainz](https://listenbrainz.org), and lets you play them in the browser before adding them to your library. It only asks for your ListenBrainz username; nothing needs to be configured. See [docs/discovery.md](docs/discovery.md) for how it works.
 
-Any track, on any page, can also be played in the browser without downloading it. Previews stream at 320 kbps (AAC on Tidal, MP3 on Qobuz and NetEase); downloads stay lossless.
+Any track, on any page, can also be played in the browser without downloading it. Previews stream at 320 kbps (AAC on Tidal, MP3 on Qobuz and NetEase); downloads are lossless, unless `ALLOW_LOSSY` is on.
 
 #### Similar artists
 The *Similar artists* tab on an artist's page shows up to 20 artists that people on ListenBrainz play together with that artist. Nothing needs to be configured, and no ListenBrainz account is needed. Artists that none of your sources have are left out.
@@ -77,7 +78,8 @@ With `CLEAN_EXISTING_DOWNLOADS=true`, importing one song of an album first remov
 - `DATA_DIRECTORY`: The path where application data will be stored outside the container. Make sure to map this to a persistent volume on your host machine.
 
 #### Optional
-- `NETEASE_SOURCES`: (optional) Comma-separated base URLs of a hosted NeteaseCloudMusicApi, e.g. `https://ncm.squid.wtf/api`. Adds NetEase Cloud Music as a source; tracks without a lossless version there are not downloaded from it.
+- `NETEASE_SOURCES`: (optional) Comma-separated base URLs of a hosted NeteaseCloudMusicApi, e.g. `https://ncm.squid.wtf/api`. Adds NetEase Cloud Music as a source; tracks without a lossless version there are only downloaded from it with `ALLOW_LOSSY=true`.
+- `ALLOW_LOSSY`: (optional) Download an MP3 when NetEase has no FLAC, and replace it once a source has one. Default is `false`.
 - `CLEAN_EXISTING_DOWNLOADS`: (optional) Whether to clean existing downloads before downloading new albums. Default is `false`.
 - `CLEAN_EXISTING_DOWNLOADS_TTL_SECONDS`: (optional) Time-to-live in seconds for cleaning existing downloads. Default is `3600` (1 hour).
 - `TRACK_DISC_SEPARATOR`: (optional) Separator used between disc number and track number in filenames. Default is `.`. When you want to use special characters or spaces, wrap the value in quotes (e.g., `" - "`).
