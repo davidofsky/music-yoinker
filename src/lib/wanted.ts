@@ -4,6 +4,7 @@ import { IWantedTrack } from '@/app/interfaces/wanted.interface';
 import { MusicSource } from '@/app/interfaces/source.interface';
 
 const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 
 class Wanted {
   private static readonly RETRY_HOURS = [1, 6, 24];
@@ -32,6 +33,7 @@ class Wanted {
   public add(track: ITrack, error: string) {
     const key = this.key(track);
     const previous = this.load().get(key);
+    if (previous?.lossyFile) return;
     const attempts = previous ? previous.attempts + 1 : 1;
 
     let nextAttemptAt: number | null = null;
@@ -44,6 +46,31 @@ class Wanted {
     this.save();
   }
 
+  public addLossy(track: ITrack, lossyFile: string) {
+    this.load().set(this.key(track), {
+      track,
+      attempts: 0,
+      error: 'Only an MP3 was available',
+      nextAttemptAt: Date.now() + HOUR_MS,
+      lossyFile,
+    });
+    this.save();
+  }
+
+  public postponeLossy(item: IWantedTrack, error: string, days: number) {
+    item.attempts++;
+    item.error = error;
+    item.nextAttemptAt = Date.now() + days * DAY_MS;
+    this.save();
+  }
+
+  public retryLossy() {
+    for (const item of this.list()) {
+      if (item.lossyFile) item.nextAttemptAt = Date.now();
+    }
+    this.save();
+  }
+
   public remove(key: string): boolean {
     const removed = this.load().delete(key);
     if (removed) this.save();
@@ -51,7 +78,15 @@ class Wanted {
   }
 
   public due(): IWantedTrack[] {
-    return this.list().filter(item => item.nextAttemptAt !== null && item.nextAttemptAt <= Date.now());
+    return this.list().filter(item => !item.lossyFile && this.isDue(item));
+  }
+
+  public dueLossy(): IWantedTrack[] {
+    return this.list().filter(item => item.lossyFile && this.isDue(item));
+  }
+
+  private isDue(item: IWantedTrack): boolean {
+    return item.nextAttemptAt !== null && item.nextAttemptAt <= Date.now();
   }
 }
 

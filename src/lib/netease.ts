@@ -177,6 +177,7 @@ class Netease {
   public static async downloadTrack(id: string): Promise<DownloadTrackSource> {
     const { url, type } = await this.songUrl(id, 999000);
     // NetEase silently serves a lossy file when there is no lossless one.
+    if (type === 'mp3' && Config.ALLOW_LOSSY) return { type: 'direct', url, extension: '.mp3' };
     if (type !== 'flac') throw new Error(`[Netease] No lossless version of track ${id}, got: ${type}`);
     return { type: 'direct', url, extension: '.flac' };
   }

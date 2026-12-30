@@ -7,10 +7,12 @@ import { IWantedTrack } from '@/app/interfaces/wanted.interface';
 
 const { Text } = Typography;
 
-const nextAttempt = (time: number | null) => {
+const nextAttempt = (time: number | null, lossyFile?: string) => {
   if (time === null) return 'Not tried again automatically';
   const date = new Date(Math.max(time, Date.now()));
-  return `Next try ${date.toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`;
+  const day = date.toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  if (lossyFile) return `Have MP3, next FLAC check ${day}`;
+  return `Next try ${day}`;
 }
 
 export function WantedList() {
@@ -38,15 +40,15 @@ export function WantedList() {
       extra={<Button size="small" onClick={() => update(axios.post('/api/wanted'))}>Retry all</Button>}
     >
       <Flex vertical gap="small">
-        <Text type="secondary">These tracks failed to download and will be retried later.</Text>
-        {wanted.map(({ track, error, nextAttemptAt }) => {
+        <Text type="secondary">These tracks failed or are only an MP3, and will be retried later.</Text>
+        {wanted.map(({ track, error, nextAttemptAt, lossyFile }) => {
           const key = `${track.source ?? 'tidal'}:${track.id}`;
           return (
             <Flex key={key} align="center" gap="small">
               <Tooltip title={error}>
                 <Flex vertical style={{ flex: 1, minWidth: 0 }}>
                   <Text ellipsis>{track.artist.name} - {track.title}</Text>
-                  <Text type="secondary" style={{ fontSize: 12 }}>{nextAttempt(nextAttemptAt)}</Text>
+                  <Text type="secondary" style={{ fontSize: 12 }}>{nextAttempt(nextAttemptAt, lossyFile)}</Text>
                 </Flex>
               </Tooltip>
               <FaTrash

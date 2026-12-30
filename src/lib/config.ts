@@ -47,6 +47,10 @@ class Config {
     return (process.env.NETEASE_SOURCES || '').split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean);
   }
 
+  static get ALLOW_LOSSY(): boolean {
+    return (process.env.ALLOW_LOSSY || 'false').toLowerCase() === 'true';
+  }
+
   static get LUCIDA_API_URL(): string {
     return process.env.LUCIDA_API_URL || '';
   }

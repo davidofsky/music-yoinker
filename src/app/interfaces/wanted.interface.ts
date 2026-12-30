@@ -5,4 +5,5 @@ export interface IWantedTrack {
   attempts: number;
   error: string;
   nextAttemptAt: number | null;
+  lossyFile?: string;
 }
