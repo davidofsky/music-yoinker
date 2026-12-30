@@ -236,6 +236,7 @@ class Downloader {
     const key = wanted.key(item.track);
     const flacFile = file.replace(/\.mp3$/, '.flac');
     if (fs.existsSync(flacFile)) {
+      fs.rmSync(file, { force: true });
       wanted.remove(key);
       return;
     }
