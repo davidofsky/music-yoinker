@@ -30,14 +30,14 @@ class Wanted {
     return [...this.load().values()];
   }
 
-  public add(track: ITrack, error: string) {
+  public add(track: ITrack, error: string, canRetry = true) {
     const key = this.key(track);
     const previous = this.load().get(key);
     if (previous?.lossyFile) return;
     const attempts = previous ? previous.attempts + 1 : 1;
 
     let nextAttemptAt: number | null = null;
-    if (attempts < Wanted.MAX_ATTEMPTS) {
+    if (canRetry && attempts < Wanted.MAX_ATTEMPTS) {
       const index = Math.min(attempts, Wanted.RETRY_HOURS.length) - 1;
       nextAttemptAt = Date.now() + Wanted.RETRY_HOURS[index] * HOUR_MS;
     }

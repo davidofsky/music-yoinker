@@ -14,6 +14,7 @@ import logger from './logger';
 import Config from './config';
 import JsonFile from './jsonFile';
 import RateLimitError from './rateLimitError';
+import NoLosslessError from './noLosslessError';
 import Version from './version';
 import wanted from './wanted';
 import { MusicSource, sourceLabel } from '@/app/interfaces/source.interface';
@@ -357,7 +358,8 @@ class Downloader {
           continue;
         }
         logger.error(`Error downloading track ${track.title}:`, err);
-        wanted.add(track, (err as Error)?.message ?? String(err));
+        const canRetry = !(err instanceof NoLosslessError);
+        wanted.add(track, (err as Error)?.message ?? String(err), canRetry);
       }
       this.active.delete(track);
       this.queue.splice(this.queue.indexOf(track), 1);
