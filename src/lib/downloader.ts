@@ -72,11 +72,30 @@ class Downloader {
   }
 
   public async IsAlbumDownloaded(album: IAlbum): Promise<boolean> {
-    return this.isArtistAlbumDownloaded(album.artists[0].name, album.title);
+    const isDownloaded = await this.isArtistAlbumDownloaded(album.artists[0].name, album.title);
+    return isDownloaded || this.isSingleOnAlbum(album);
   }
 
   public async IsAlbumComplete(album: IAlbum): Promise<boolean> {
-    return this.isArtistAlbumDownloaded(album.artists[0].name, album.title, album.numberOfTracks || 1);
+    const isComplete = await this.isArtistAlbumDownloaded(album.artists[0].name, album.title, album.numberOfTracks || 1);
+    return isComplete || this.isSingleOnAlbum(album);
+  }
+
+  private isSingleOnAlbum(single: IAlbum): boolean {
+    const artist = single.artists[0].name;
+    if (single.numberOfTracks !== 1 || !artist) return false;
+
+    const artistDir = path.join(Config.MUSIC_DIRECTORY, this.sanitizeFilename(artist));
+    if (!fs.existsSync(artistDir)) return false;
+
+    const title = single.version ? `${single.title} (${single.version})` : single.title;
+    for (const album of this.subfolders(artistDir)) {
+      if (VARIANT.test(album) !== VARIANT.test(title)) continue;
+
+      const files = fs.readdirSync(path.join(artistDir, album));
+      if (files.some(file => this.isSameSong(file, title))) return true;
+    }
+    return false;
   }
 
   public async IsTrackDownloaded(track: ITrack): Promise<boolean> {
