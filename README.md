@@ -49,6 +49,11 @@ Without these variables, Music Yoinker runs without a login. With a login, every
 
 **Can people reach Music Yoinker from the internet?** Then always use HTTPS, because you type your Navidrome password there. A VPN, or only the OIDC login, is safer: with the Navidrome login, strangers can try to guess passwords.
 
+##### Feishin
+- `FEISHIN_URL`: (optional) The address of your [Feishin](https://github.com/jeffvli/feishin) web app, exactly as in the browser, e.g. `https://feishin.example.com`. A page there can then log you in to Music Yoinker with the Navidrome session you already have in Feishin. It needs `NAVIDROME_URL`, and Feishin must use that same Navidrome.
+
+Feishin has no button for this itself. Add a script to it that posts a form with the field `token` to `<AUTH_URL>/api/auth/feishin`. The token is `state.currentServer.ndCredential` in `localStorage.store_authentication`. Forms from other addresses are refused.
+
 ##### OIDC
 Set `AUTH_OIDC_ISSUER` to log in through an OIDC provider (Pocket ID, Authentik, Keycloak, ...); the other variables below are then required too. Register `<AUTH_URL>/api/auth/callback/oidc` as the redirect URI at your provider.
 - `AUTH_OIDC_ISSUER`: The issuer URL of your OIDC provider. Leave unset to turn this login off.
