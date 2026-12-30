@@ -10,7 +10,7 @@ export async function GET(req: NextRequest) {
   try {
     return NextResponse.json(await discovery.getFeed(user, refresh));
   } catch (err) {
-    logger.error('[Discovery] Building feed failed:', err);
+    logger.error({ err }, '[Discovery] Building feed failed');
     return NextResponse.json({ error: 'Could not build the discovery feed' }, { status: 502 });
   }
 }

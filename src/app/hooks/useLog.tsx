@@ -1,4 +1,4 @@
-import { Log } from "@/lib/logger";
+import type { Log } from "@/lib/logger";
 import { useEffect, useState } from "react";
 
 export function useLog(): Log[] {
@@ -6,6 +6,7 @@ export function useLog(): Log[] {
     const fetchLogs = async () => {
         try {
             const res = await fetch("/api/logs");
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
             setLogs(data);
         } catch (error) {

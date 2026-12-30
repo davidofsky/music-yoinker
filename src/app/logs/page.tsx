@@ -1,24 +1,30 @@
 "use client";
-import { Flex, Layout, Typography, theme } from "antd";
+import { useState } from "react";
+import { Flex, Layout, Switch, Typography, theme } from "antd";
 import { LogList } from "../components/LogList/LogList";
 
 const { Header, Content } = Layout;
-const { Title } = Typography;
+const { Title, Text } = Typography;
 const { useToken } = theme;
 
 export default function Logs() {
-    const { token } = useToken();
+  const { token } = useToken();
+  const [sticky, setSticky] = useState(true);
 
-    return (
-        <Layout style={{ minHeight: '100vh' }}>
-            <Header style={{ height: 'auto', lineHeight: 'normal', padding: '24px 32px', borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
-                <Title level={2} style={{ margin: 0 }}>Server Logs</Title>
-            </Header>
-            <Content style={{ padding: 32 }}>
-                <Flex justify="center">
-                    <LogList/>
-                </Flex>
-            </Content>
-        </Layout>
-    );
+  return (
+    <Layout style={{ height: 'calc(100dvh - var(--player-height, 0px))' }}>
+      <Header style={{ height: 'auto', lineHeight: 'normal', padding: '12px 16px', borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
+        <Flex align="center" justify="space-between">
+          <Title level={4} style={{ margin: 0 }}>Server Logs</Title>
+          <Flex align="center" gap="small">
+            <Text type="secondary">Stick to bottom</Text>
+            <Switch size="small" aria-label="Stick to bottom" checked={sticky} onChange={setSticky} />
+          </Flex>
+        </Flex>
+      </Header>
+      <Content style={{ minHeight: 0 }}>
+        <LogList sticky={sticky} onStickyChange={setSticky} />
+      </Content>
+    </Layout>
+  );
 }

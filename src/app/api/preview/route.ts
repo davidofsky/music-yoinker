@@ -52,7 +52,7 @@ export async function GET(req: NextRequest) {
     }
     return new Response(upstream.body, { status: upstream.status, headers });
   } catch (err) {
-    logger.error(`[Preview] Failed for ${source}:${id}:`, err);
+    logger.error({ err }, `[Preview] Failed for ${source}:${id}`);
     return NextResponse.json({ error: 'Stream unavailable' }, { status: 502 });
   }
 }

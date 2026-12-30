@@ -3,7 +3,7 @@ import { useContext, useEffect, useRef, useState } from "react"
 import { useParams, useRouter, useSearchParams } from "next/navigation"
 import axios from "axios"
 import Image from "next/image"
-import { Avatar, Button, Empty, Flex, Layout, Segmented, Spin, Typography } from "antd"
+import { App, Avatar, Button, Empty, Flex, Layout, Segmented, Spin, Typography } from "antd"
 import { FaArrowLeft, FaUser } from "react-icons/fa"
 import { LoadingCtx } from "@/app/context"
 import FollowButton from "@/app/components/FollowButton/FollowButton"
@@ -34,6 +34,7 @@ const Artist = ({ id, source }: { id: string; source: string | null }) => {
   const tabParam = searchParams.get('tab')
   const tab: Tab = tabParam === 'singles' || tabParam === 'similar' ? tabParam : 'albums'
   const router = useRouter()
+  const { message } = App.useApp()
   const [, setLoading] = useContext(LoadingCtx)!
   const [releases, setReleases] = useState<Array<IAlbum>>([])
   const [similar, setSimilar] = useState<Array<IArtist> | null>(null)
@@ -58,6 +59,7 @@ const Artist = ({ id, source }: { id: string; source: string | null }) => {
         if (active) setReleases(fetched)
       } catch (error) {
         console.error("Failed to load artist:", error)
+        if (active) message.error("Could not load this artist. Try again later.")
       } finally {
         if (active) setLoading(false)
       }

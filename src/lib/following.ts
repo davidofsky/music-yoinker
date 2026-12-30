@@ -180,7 +180,7 @@ class Following {
         await new Promise(resolve => setTimeout(resolve, Following.ARTIST_DELAY_MS));
       }
     } catch (err) {
-      logger.error('[Following] Release check failed:', err);
+      logger.error({ err }, '[Following] Release check failed');
     } finally {
       this.checking = false;
     }

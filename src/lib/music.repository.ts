@@ -20,8 +20,10 @@ class MusicRepository {
   private async runAll<T>(fn: (p: IProvider) => Promise<T[]>, providers = this.providers): Promise<T[]> {
     const results = await Promise.allSettled(providers.map(fn));
     results.filter(r => r.status === 'rejected').forEach(r => {
-      logger.warn('[MusicRepository] Provider failed:', (r as PromiseRejectedResult).reason);
+      logger.warn({ err: (r as PromiseRejectedResult).reason }, '[MusicRepository] Provider failed');
     });
+    // Otherwise it would look like there are no results.
+    if (results.length > 0 && results.every(r => r.status === 'rejected')) throw new Error('No source could be reached');
     return results.flatMap(r => r.status === 'fulfilled' ? r.value : []);
   }
 
