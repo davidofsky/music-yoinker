@@ -1,5 +1,5 @@
 "use client"
-import { useContext, useState, useEffect } from "react";
+import { useContext, useState, useEffect, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { App, Flex, Layout, Segmented, theme } from "antd";
 import { FaCompass, FaSpotify } from "react-icons/fa";
@@ -24,7 +24,7 @@ export enum BrowseMode {
   Artists
 }
 
-const Browser = () => {
+const Browser = ({ logoutButton }: { logoutButton?: ReactNode }) => {
   const [openAlbum] = useContext(OpenAlbumCtx)!;
   const [openQueue] = useContext(OpenQueueCtx)!;
   const [loading, setLoading] = useContext(LoadingCtx)!;
@@ -87,7 +87,8 @@ const Browser = () => {
 
   return (
     <Layout style={{ minHeight: '100vh', filter: (loading || openAlbum || openQueue) ? 'blur(8px)' : undefined }}>
-      <Header style={{ height: 'auto', lineHeight: 'normal', borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
+      <Header style={{ position: 'relative', height: 'auto', lineHeight: 'normal', borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
+        <div style={{ position: 'absolute', top: 12, right: 12 }}>{logoutButton}</div>
         <Flex vertical align="center" gap="middle" style={{ padding: '24px 0' }}>
           <Logo />
 

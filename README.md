@@ -38,17 +38,33 @@ The container runs without root, as user ID 1000. That user needs write access t
 - `TIDAL_CLIENT_SECRET`: Your TIDAL API client secret.
 - `HIFI_SOURCES`: Comma-separated list of hifi-api source URLs.
 
-#### Login (OIDC, optional)
-Without these variables, Music Yoinker runs without a login. Set `AUTH_OIDC_ISSUER` to require logging in through an OIDC provider (Pocket ID, Authentik, Keycloak, ...) on every page and API route; the other variables below are then required too. Register `<AUTH_URL>/api/auth/callback/oidc` as the redirect URI at your provider.
-- `AUTH_OIDC_ISSUER`: The issuer URL of your OIDC provider. Leave unset to disable the login.
+#### Login (optional)
+Without these variables, Music Yoinker runs without a login. With a login, every page and API route requires it. You can use Navidrome, an OIDC provider, or both. Both need:
+- `AUTH_SECRET`: A random secret that signs the session cookie. Generate one with `openssl rand -base64 32`.
+- `AUTH_URL`: The public URL Music Yoinker is reached on, e.g. `https://yoinker.example.com`. Only needed for OIDC, or when Music Yoinker runs behind a reverse proxy.
+- `AUTH_SESSION_DAYS`: (optional) You are logged out after not using Music Yoinker for this many days. Default is `7`.
+
+##### Navidrome
+- `NAVIDROME_URL`: The URL of your Navidrome server, e.g. `http://192.168.1.10:4533`. Everyone with an account there can log in with their Navidrome username and password. The password is only passed on to Navidrome, not stored. After 5 wrong passwords, a username is locked for 15 minutes.
+
+**Can people reach Music Yoinker from the internet?** Then always use HTTPS, because you type your Navidrome password there. A VPN, or only the OIDC login, is safer: with the Navidrome login, strangers can try to guess passwords.
+
+##### OIDC
+Set `AUTH_OIDC_ISSUER` to log in through an OIDC provider (Pocket ID, Authentik, Keycloak, ...); the other variables below are then required too. Register `<AUTH_URL>/api/auth/callback/oidc` as the redirect URI at your provider.
+- `AUTH_OIDC_ISSUER`: The issuer URL of your OIDC provider. Leave unset to turn this login off.
 - `AUTH_OIDC_CLIENT_ID`: The client ID registered at your provider.
 - `AUTH_OIDC_CLIENT_SECRET`: The client secret registered at your provider.
-- `AUTH_URL`: The public URL Music Yoinker is reached on, e.g. `https://yoinker.example.com`.
-- `AUTH_SECRET`: A random secret that signs the session cookie. Generate one with `openssl rand -base64 32`.
 
 Only the `openid` scope is requested; no name, email or other profile information is stored.
 
-##### Testing the login locally
+##### Testing the Navidrome login locally
+`docker-compose.navidrome.yml` runs a local Navidrome for development, on the same `music` folder:
+```bash
+docker compose -f docker-compose.navidrome.yml up -d
+```
+Create an admin account on http://localhost:4533, then set `NAVIDROME_URL=http://localhost:4533` and `AUTH_SECRET` in your `.env`.
+
+##### Testing the OIDC login locally
 `docker-compose.oidc.yml` runs a local [Pocket ID](https://pocket-id.org) for development, and `npm run setup-oidc` configures it and fills in the `AUTH_*` variables in your `.env`:
 ```bash
 docker compose -f docker-compose.oidc.yml up -d
