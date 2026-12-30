@@ -15,7 +15,8 @@ body {
 }
 
 @media (max-width: 600px) {
-  .player-add-label {
+  .player-add-label,
+  .logout-label {
     display: none;
   }
 }

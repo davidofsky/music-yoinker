@@ -1,0 +1,19 @@
+# Local Navidrome for testing the Navidrome login during development. Uses the same music folder
+# as Music Yoinker.
+#
+#   docker compose -f docker-compose.navidrome.yml up -d
+#
+# Create an admin account on http://localhost:4533 and set NAVIDROME_URL=http://localhost:4533.
+services:
+  navidrome:
+    container_name: music-yoinker-navidrome
+    image: deluan/navidrome:0.66.0
+    ports:
+      - 127.0.0.1:4533:4533
+    restart: unless-stopped
+    volumes:
+      - ./music:/music:ro
+      - navidrome-data:/data
+
+volumes:
+  navidrome-data:
